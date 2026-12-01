@@ -7,8 +7,8 @@ plugins {
 }
 
 // Bump both for every release. versionName ends up in the APK file name.
-val appVersionCode = 88
-val appVersionName = "2.51.0"
+val appVersionCode = 89
+val appVersionName = "1.0"
 
 // Release signing credentials live in keystore.properties (git-ignored).
 // Without that file, release builds are produced unsigned.
@@ -30,8 +30,8 @@ val radioReferenceKey: String = localProps.getProperty("RADIOREFERENCE_APP_KEY",
 // True for a FOSS-only build (see settings.gradle.kts): no full flavor, no Mapbox SDK, no Mapbox server.
 val fossOnly = (gradle as ExtensionAware).extra["fossOnly"] as Boolean
 
-// APKs come out as RFSentinel-v<versionName>-<buildType>.apk
-base.archivesName.set("RFSentinel-v$appVersionName")
+// APKs come out as ESMER-TRAFFIC2-v<versionName>-<flavor>-<buildType>.apk
+base.archivesName.set("ESMER-TRAFFIC2-v$appVersionName")
 
 android {
     namespace = "com.rfsentinel.app"
