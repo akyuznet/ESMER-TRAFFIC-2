@@ -25,10 +25,10 @@ object Prefs {
         sp(context).edit { putLong("scan_interval_ms", value) }
     }
 
-    fun bleEnabled(context: Context): Boolean = bool(context, "ble_enabled", true)
+    fun bleEnabled(context: Context): Boolean = BLUETOOTH && bool(context, "ble_enabled", true)
     fun setBleEnabled(context: Context, value: Boolean) = setBool(context, "ble_enabled", value)
 
-    fun wifiEnabled(context: Context): Boolean = bool(context, "wifi_enabled", true)
+    fun wifiEnabled(context: Context): Boolean = WIFI && bool(context, "wifi_enabled", true)
     fun setWifiEnabled(context: Context, value: Boolean) = setBool(context, "wifi_enabled", value)
 
     /** ScanSettings.SCAN_MODE_*; low latency catches the most but costs the most battery. */
@@ -57,11 +57,47 @@ object Prefs {
 
     fun autoStartOnBoot(context: Context): Boolean = bool(context, "auto_start_boot", false)
     fun setAutoStartOnBoot(context: Context, value: Boolean) = setBool(context, "auto_start_boot", value)
+    /** Start scanning each time the app is opened (Settings > Auto-start > When the app opens). */
+    fun autoStartOnOpen(context: Context): Boolean = bool(context, "auto_start_open", true)
+    fun setAutoStartOnOpen(context: Context, value: Boolean) = setBool(context, "auto_start_open", value)
 
     // ---- Detection ------------------------------------------------------------
 
+    /**
+     * ESMER-TRAFFIC2 leaves out the cell network features (cell towers, fake-tower checks, tower-change alerts): every
+     * screen, setting and check for them is hidden or off. The code stays; true brings them all back.
+     */
+    const val CELL_NETWORK = false
+
+    /**
+     * ESMER-TRAFFIC2 leaves out everything WiFi: the phone's WiFi scans, USB WiFi adapters, WiFi sightings from ESP32 boards,
+     * Wi-Fi Aware drone Remote ID, requested networks and WiGLE, the WiFi tools and filters. Hidden or off; the code stays,
+     * and true brings it all back. (The internet connection itself is untouched.)
+     */
+    const val WIFI = false
+
+    /**
+     * ESMER-TRAFFIC2 leaves out Bluetooth scanning too: the phone's Bluetooth scan, USB Bluetooth adapters, the OUI-SPY
+     * board, and Bluetooth sightings from other hardware. Hidden or off; true brings it back. (Connecting to the car and
+     * its audio over Bluetooth is untouched.)
+     */
+    const val BLUETOOTH = false
+
+    /**
+     * ESMER-TRAFFIC2 leaves out the RTL-SDR radio integration: radio sweeps, P25 talkgroups, pagers, tyre sensors and
+     * ADS-B from a USB dongle. Hidden or off; true brings it back. (Police aircraft from the online feeds stay.)
+     */
+    const val SDR = false
+
+    /** ESMER-TRAFFIC2 leaves out external hardware (ESP32 boards on USB and their hardware logs): hidden, not started. */
+    const val EXTERNAL_HARDWARE = false
+
+    /** ESMER-TRAFFIC2 leaves out police aircraft (the online ADS-B feeds): not polled, no alerts, no settings, chip or map layer. */
+    const val AIRCRAFT = false
+
     fun categoryEnabled(context: Context, category: Category): Boolean =
-        bool(context, "cat_" + category.name,
+        (CELL_NETWORK || category != Category.CELL_ANOMALY) && (SDR || category != Category.RADIO) &&
+            (AIRCRAFT || category != Category.AIRCRAFT) && bool(context, "cat_" + category.name,
             if (category == Category.MOBILE_PRINTER) categoryEnabled(context, Category.PUBLIC_SAFETY) else category.defaultEnabled)
 
     fun setCategoryEnabled(context: Context, category: Category, value: Boolean) =
@@ -129,6 +165,58 @@ object Prefs {
     fun voicePausesMusic(context: Context): Boolean = bool(context, "voice_pauses_music", false)
     fun setVoicePausesMusic(context: Context, value: Boolean) = setBool(context, "voice_pauses_music", value)
     fun setVoiceRate(context: Context, rate: Float) = sp(context).edit { putFloat("voice_rate", rate) }
+    /** Voice pitch for spoken alerts (1.0 = the voice's own; lower sounds deeper and calmer). */
+    /** Warn on entering or approaching a NSW school zone while it's running (on by default). */
+    fun schoolZoneAlerts(context: Context): Boolean = bool(context, "school_zone_alerts", true)
+    fun setSchoolZoneAlerts(context: Context, value: Boolean) = setBool(context, "school_zone_alerts", value)
+    /** NSW school zones drawn on the maps, highlighted while running (on by default). */
+    fun showSchoolZones(context: Context): Boolean = bool(context, "map_school_zones", true)
+    fun setShowSchoolZones(context: Context, value: Boolean) = setBool(context, "map_school_zones", value)
+    /** The loud second warning when still over the limit ~5 s before a speed camera or police (on by default). */
+    fun closeWarning(context: Context): Boolean = bool(context, "close_warning", true)
+    /** Cameras and Waze police off the road you're on (a cross street, a parallel road) show and wave, but say nothing. */
+    fun voiceOnlyOnRoad(context: Context): Boolean = bool(context, "voice_only_on_road", true)
+    fun setVoiceOnlyOnRoad(context: Context, value: Boolean) = setBool(context, "voice_only_on_road", value)
+    /** How far from your road (metres) a camera or report can be and still count as on it. */
+    fun onRoadToleranceM(context: Context): Int = int(context, "on_road_tolerance_m", ON_ROAD_DEFAULT_M).coerceIn(ON_ROAD_RANGE)
+    fun setOnRoadToleranceM(context: Context, value: Int) = setInt(context, "on_road_tolerance_m", value.coerceIn(ON_ROAD_RANGE))
+    const val ON_ROAD_DEFAULT_M = 40
+    /** The centre alert box ([com.rfsentinel.app.ui.CenterAlert]). */
+    fun centerAlert(context: Context): Boolean = bool(context, "center_alert", true)
+    fun setCenterAlert(context: Context, value: Boolean) = setBool(context, "center_alert", value)
+    fun centerAlertSeconds(context: Context): Int = int(context, "center_alert_s", 5).coerceIn(CENTER_ALERT_S_RANGE)
+    fun setCenterAlertSeconds(context: Context, value: Int) = setInt(context, "center_alert_s", value.coerceIn(CENTER_ALERT_S_RANGE))
+    val CENTER_ALERT_S_RANGE = 2..15
+    /** The box's width, in % of the screen's width. */
+    fun centerAlertWidthPct(context: Context): Int = int(context, "center_alert_w", 86).coerceIn(CENTER_ALERT_W_RANGE)
+    fun setCenterAlertWidthPct(context: Context, value: Int) = setInt(context, "center_alert_w", value.coerceIn(CENTER_ALERT_W_RANGE))
+    val CENTER_ALERT_W_RANGE = 40..100
+    /** The box's height, in % of the screen's height; 0 = just fits its text. */
+    fun centerAlertHeightPct(context: Context): Int = int(context, "center_alert_h", 0).let { if (it == 0) 0 else it.coerceIn(CENTER_ALERT_H_RANGE) }
+    fun setCenterAlertHeightPct(context: Context, value: Int) = setInt(context, "center_alert_h", if (value < CENTER_ALERT_H_RANGE.first) 0 else value.coerceIn(CENTER_ALERT_H_RANGE))
+    val CENTER_ALERT_H_RANGE = 15..90
+    /** The box's text size, in % of normal; before the slider, the three sizes were 100, 130 and 160. */
+    fun centerAlertTextPct(context: Context): Int {
+        val p = int(context, "center_alert_text_pct", -1)
+        if (p > 0) return p.coerceIn(CENTER_ALERT_TEXT_RANGE)
+        return when (centerAlertTextSize(context)) { 0 -> 100; 2 -> 160; else -> 130 }
+    }
+    fun setCenterAlertTextPct(context: Context, value: Int) = setInt(context, "center_alert_text_pct", value.coerceIn(CENTER_ALERT_TEXT_RANGE))
+    val CENTER_ALERT_TEXT_RANGE = 60..300
+    /** 0 normal, 1 large, 2 extra large (older setting; see [centerAlertTextPct]). */
+    fun centerAlertTextSize(context: Context): Int = int(context, "center_alert_text", 1).coerceIn(0, 2)
+    fun setCenterAlertTextSize(context: Context, value: Int) = setInt(context, "center_alert_text", value.coerceIn(0, 2))
+    fun centerAlertColor(context: Context, kind: com.rfsentinel.app.ui.CenterAlert.Kind): Int =
+        int(context, "center_alert_color_" + kind.key, kind.defaultColor)
+    fun setCenterAlertColor(context: Context, kind: com.rfsentinel.app.ui.CenterAlert.Kind, color: Int) =
+        setInt(context, "center_alert_color_" + kind.key, color)
+    val ON_ROAD_RANGE = 20..150
+    fun setCloseWarning(context: Context, value: Boolean) = setBool(context, "close_warning", value)
+    fun voicePitch(context: Context): Float = sp(context).getFloat("voice_pitch", 1.0f)
+    fun setVoicePitch(context: Context, pitch: Float) = sp(context).edit { putFloat("voice_pitch", pitch) }
+    /** The alert sound ([com.rfsentinel.app.util.Beeper.STYLE_NAMES]): 0 = classic beeps / radar-detector effect, 1-5 calm sounds, 6 none. */
+    fun alertSoundStyle(context: Context): Int = int(context, "alert_sound_style", 0).coerceIn(0, com.rfsentinel.app.util.Beeper.STYLE_COUNT - 1)
+    fun setAlertSoundStyle(context: Context, style: Int) = setInt(context, "alert_sound_style", style.coerceIn(0, com.rfsentinel.app.util.Beeper.STYLE_COUNT - 1))
     /** The chosen speech-engine voice (null = best English voice on the phone). */
     fun voiceName(context: Context): String? = sp(context).getString("voice_name", null)
     fun setVoiceName(context: Context, name: String?) = sp(context).edit {
@@ -359,6 +447,21 @@ object Prefs {
     /** Warn when approaching a speed or red-light camera mapped in OpenStreetMap. */
     fun speedCameraAlerts(context: Context): Boolean = bool(context, "speed_camera_alerts", true)
     fun setSpeedCameraAlerts(context: Context, value: Boolean) = setBool(context, "speed_camera_alerts", value)
+    /** Warn when you stay over the posted speed limit (Settings > Known cameras). */
+    fun overSpeedAlerts(context: Context): Boolean = bool(context, "over_speed_alerts", true)
+    fun setOverSpeedAlerts(context: Context, value: Boolean) = setBool(context, "over_speed_alerts", value)
+    /** How far over the limit (km/h) before the over-speed warning. */
+    fun overSpeedDeltaKmh(context: Context): Int =
+        sp(context).getInt("over_speed_delta_kmh", com.rfsentinel.app.limits.OverSpeed.DEFAULT_DELTA_KMH)
+            .coerceIn(com.rfsentinel.app.limits.OverSpeed.DELTA_RANGE)
+    /** No over-speed warning below this speed (km/h); 0 = always warn. */
+    fun overSpeedMinKmh(context: Context): Int =
+        sp(context).getInt("over_speed_min_kmh", com.rfsentinel.app.limits.OverSpeed.DEFAULT_MIN_SPEED_KMH)
+            .coerceIn(com.rfsentinel.app.limits.OverSpeed.MIN_SPEED_RANGE)
+    fun setOverSpeedMinKmh(context: Context, value: Int) =
+        sp(context).edit().putInt("over_speed_min_kmh", value.coerceIn(com.rfsentinel.app.limits.OverSpeed.MIN_SPEED_RANGE)).apply()
+    fun setOverSpeedDeltaKmh(context: Context, value: Int) =
+        sp(context).edit().putInt("over_speed_delta_kmh", value.coerceIn(com.rfsentinel.app.limits.OverSpeed.DELTA_RANGE)).apply()
     /** Fetch known cameras for the map area on screen (and around you in the car) automatically. */
     /** Radius of "download the cameras around me" (Settings, setup wizard, map menu), in km. */
     /** How far to look for aircraft (ADS-B feeds), 10-50 km. */
@@ -594,7 +697,7 @@ object Prefs {
     fun meshRadio(context: Context): String? = sp(context).getString("mesh_radio", null)
     fun setMeshRadio(context: Context, address: String?) = sp(context).edit { putString("mesh_radio", address) }
 
-    fun ouiSpyBoard(context: Context): String? = sp(context).getString("ouispy_board", null)
+    fun ouiSpyBoard(context: Context): String? = if (!BLUETOOTH) null else sp(context).getString("ouispy_board", null)
     fun setOuiSpyBoard(context: Context, address: String?) = sp(context).edit {
         if (address == null) remove("ouispy_board") else putString("ouispy_board", address)
     }
@@ -630,12 +733,12 @@ object Prefs {
     fun shortVoice(context: Context): Boolean = bool(context, "short_voice", false)
     fun setShortVoice(context: Context, value: Boolean) = setBool(context, "short_voice", value)
     /** A WiFi alert also says the network's name ("Police car, network Fleet 12"). */
-    fun voiceSsid(context: Context): Boolean = bool(context, "voice_ssid", false)
+    fun voiceSsid(context: Context): Boolean = WIFI && bool(context, "voice_ssid", false)
     fun setVoiceSsid(context: Context, value: Boolean) = setBool(context, "voice_ssid", value)
 
     /** Leave Apple Find My tags (AirTags and compatible) out of the Trackers category. */
     /** Keep the WiFi network names devices around you ask for (USB WiFi adapter / ESP32 Marauder). */
-    fun recordProbes(context: Context): Boolean = bool(context, "record_probes", false)
+    fun recordProbes(context: Context): Boolean = WIFI && bool(context, "record_probes", false)
     fun setRecordProbes(context: Context, value: Boolean) = sp(context).edit().putBoolean("record_probes", value).apply()
 
     fun excludeAirTags(context: Context): Boolean = bool(context, "exclude_airtags", false)
@@ -645,7 +748,7 @@ object Prefs {
     }
 
     /** Alert each time the phone switches to another serving cell tower (off by default: frequent while driving). */
-    fun cellChangeAlerts(context: Context): Boolean = bool(context, "cell_change_alerts", false)
+    fun cellChangeAlerts(context: Context): Boolean = CELL_NETWORK && bool(context, "cell_change_alerts", false)
     fun setCellChangeAlerts(context: Context, value: Boolean) = setBool(context, "cell_change_alerts", value)
     /** Map layer: ordinary CCTV cameras mapped in OpenStreetMap (off by default); private ones on request. */
     fun showCctv(context: Context): Boolean = bool(context, "show_cctv", false)
@@ -657,7 +760,7 @@ object Prefs {
     fun mapHeadingUp(context: Context): Boolean = bool(context, "map_heading_up", false)
     fun setMapHeadingUp(context: Context, value: Boolean) = setBool(context, "map_heading_up", value)
 
-    fun showCellTowers(context: Context): Boolean = bool(context, "show_cell_towers", false)
+    fun showCellTowers(context: Context): Boolean = CELL_NETWORK && bool(context, "show_cell_towers", false)
     fun setShowCellTowers(context: Context, value: Boolean) = setBool(context, "show_cell_towers", value)
     fun showKnownAlpr(context: Context): Boolean = bool(context, "show_known_alpr", true)
     fun setShowKnownAlpr(context: Context, value: Boolean) = setBool(context, "show_known_alpr", value)
@@ -769,7 +872,7 @@ object Prefs {
     fun takTarget(context: Context) = str(context, "tak_target").ifBlank { com.rfsentinel.app.link.TakCot.DEFAULT_TARGET }
     fun setTakTarget(context: Context, v: String) = setStr(context, "tak_target", v.trim())
     /** Linked phones with a USB WiFi adapter each visit part of the channels ([com.rfsentinel.app.usb.UsbWifi.linkSplit]). */
-    fun linkWifiShare(context: Context) = bool(context, "link_wifi_share", false)
+    fun linkWifiShare(context: Context) = WIFI && bool(context, "link_wifi_share", false)
     fun setLinkWifiShare(context: Context, v: Boolean) = setBool(context, "link_wifi_share", v)
     fun radioCustomBands(context: Context) = str(context, "radio_custom_bands")
     fun setRadioCustomBands(context: Context, v: String) = setStr(context, "radio_custom_bands", v)
@@ -957,10 +1060,10 @@ object Prefs {
     fun usbAdapterLight(context: Context): Boolean = bool(context, "usb_adapter_light", true)
     fun setUsbAdapterLight(context: Context, value: Boolean) = setBool(context, "usb_adapter_light", value)
     /** Settings › Log everything the USB WiFi adapter hears. Off by default. */
-    fun usbWifiLogAll(context: Context): Boolean = bool(context, "usb_wifi_log_all", false)
+    fun usbWifiLogAll(context: Context): Boolean = WIFI && bool(context, "usb_wifi_log_all", false)
     fun setUsbWifiLogAll(context: Context, v: Boolean) = setBool(context, "usb_wifi_log_all", v)
     /** Scan Bluetooth with a USB adapter's Bluetooth part (dongle or combo adapter). */
-    fun usbBluetooth(context: Context): Boolean = bool(context, "usb_bluetooth", true)
+    fun usbBluetooth(context: Context): Boolean = BLUETOOTH && bool(context, "usb_bluetooth", true)
     fun setUsbBluetooth(context: Context, value: Boolean) = setBool(context, "usb_bluetooth", value)
     /** The USB ID of the adapter picked for [kind] ("wifi", "bt", "sdr"), null for Auto ([com.rfsentinel.app.usb.UsbPick]). */
     fun usbPick(context: Context, kind: String): String? = sp(context).getString("usb_pick_$kind", null)
@@ -1015,9 +1118,16 @@ object Prefs {
     fun setRadarView(context: Context, value: Boolean) = setBool(context, "radar_view", value)
 
     /** The main screen's views, any mix of "map", "radar" and "list", shown in that order; older installs only knew list / radar. */
+    /** ESMER-TRAFFIC2 has no radar view (there's nothing to scan for): never shown, the map instead. */
+    const val RADAR_VIEW = false
+
     fun viewPanes(context: Context): Set<String> =
-        sp(context).getString("view_panes", null)?.split(',')?.filter { it in PANES }?.toSet()?.takeIf { it.isNotEmpty() }
-            ?: if (radarView(context)) setOf("radar") else setOf("list")
+        (sp(context).getString("view_panes", null)?.split(',')?.filter { it in PANES }?.toSet()?.takeIf { it.isNotEmpty() }
+            ?: if (radarView(context)) setOf("radar") else setOf("list"))
+            .let { p -> if (RADAR_VIEW) p else (p - "radar").ifEmpty { setOf("map") } }
+
+    /** ESMER-TRAFFIC2's home screen is always the map: no list / map buttons, no filter chips. */
+    const val MAP_ONLY = true
     fun setViewPanes(context: Context, value: Set<String>) {
         val panes = PANES.filter { it in value }.ifEmpty { listOf("list") }
         sp(context).edit().putString("view_panes", panes.joinToString(",")).apply()

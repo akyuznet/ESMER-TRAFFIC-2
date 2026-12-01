@@ -39,11 +39,13 @@ object AmbientThreats {
     ).filter { it.score >= 40 }.maxByOrNull { it.score }
 
     private fun camera(context: Context): Threat? {
-        if (!ScanForegroundService.isRunning || !Prefs.mappedCameras(context)) return null
+        if (!ScanForegroundService.isRunning) return null
         val loc = ScanForegroundService.lastFix ?: return null
         val cams = AlprStore.cameras.takeIf { it.isNotEmpty() } ?: return null
         val (cam, d) = KnownCameras.near(cams, loc.latitude, loc.longitude, 500.0).firstOrNull { (c, _) ->
-            val wanted = if (c.type == KnownCamera.Kind.ALPR) Prefs.knownAlprAlerts(context) else Prefs.speedCameraAlerts(context)
+            // Plate readers follow the Mapped cameras switch; speed and red-light cameras only their own.
+            val wanted = if (c.type == KnownCamera.Kind.ALPR) Prefs.mappedCameras(context) && Prefs.knownAlprAlerts(context)
+                else Prefs.speedCameraAlerts(context)
             wanted && !IgnoredCameras.contains(context, c.osmId)
         } ?: return null
         val score = KnownCameras.proximityScore(d)

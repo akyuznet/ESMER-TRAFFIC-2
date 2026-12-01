@@ -129,7 +129,8 @@ class SetupActivity : AppCompatActivity() {
 
     private fun welcome() {
         header("Welcome to RF Sentinel", "A quick setup - about a minute. You can change everything later in Settings.")
-        para("RF Sentinel listens - passively - to the Bluetooth and WiFi signals devices around you already broadcast, and flags equipment such as body cameras, license-plate cameras, drones, trackers following you and camera glasses.")
+        if (!Prefs.BLUETOOTH && !Prefs.WIFI) para("ESMER-TRAFFIC2 warns you about speed and red-light cameras, school zones, police reports from Waze and going over the speed limit.")
+        else para("RF Sentinel listens - passively - to the Bluetooth" + (if (Prefs.WIFI) " and WiFi" else "") + " signals devices around you already broadcast, and flags equipment such as body cameras, license-plate cameras, drones, trackers following you and camera glasses.")
         bullet("It never transmits to, connects to or interferes with any device.")
         val cameras = if (com.rfsentinel.app.BuildConfig.FLAVOR == "foss") "Only once you allow it." else "You can turn this off in Settings."
         bullet("Scans, detections and history stay on this phone.")
@@ -293,22 +294,25 @@ class SetupActivity : AppCompatActivity() {
         switch("Warn me before speed and red-light cameras", Prefs.speedCameraAlerts(this)) {
             Prefs.setSpeedCameraAlerts(this, it)
         }
-        label("Cell network")
-        switch("Alert when the serving cell tower changes (frequent while driving; useful when parked)", Prefs.cellChangeAlerts(this)) {
-            Prefs.setCellChangeAlerts(this, it)
+        if (Prefs.CELL_NETWORK) {
+            label("Cell network")
+            switch("Alert when the serving cell tower changes (frequent while driving; useful when parked)", Prefs.cellChangeAlerts(this)) {
+                Prefs.setCellChangeAlerts(this, it)
+            }
         }
-        para("Extra hardware works on its own once plugged in while scanning: ESP32 boards (OUI-Spy, GhostESP, Marauder - also ESP32-C5 boards for 5 GHz, and a Flipper Zero with its ESP32 board) " +
-            "and USB WiFi adapters (RTL8811AU / 8821AU such as the ALFA AWUS036ACS, RTL8812BU / 8822BU, RTL8814AU, MT7612U, RTL8187, RT3070 or, experimental, RT5370, MT7610U, AR9271 and the WiFi 6E MT7921AU - ALFA AWUS1900, AWUS036ACM, AWUS036H, AWUS036NH / NEH, AWUS036NHA, AWUS036AXML), and an RTL-SDR dongle to hear two-way radios transmitting nearby (signal strength only, nothing decoded). An OUI-SPY board over Bluetooth is paired in Settings.", small = true)
+        if (Prefs.BLUETOOTH || Prefs.WIFI || Prefs.SDR) para("Extra hardware works on its own once plugged in while scanning: ESP32 boards (OUI-Spy, GhostESP, Marauder - also ESP32-C5 boards for 5 GHz, and a Flipper Zero with its ESP32 board) " +
+            (if (Prefs.WIFI) "and USB WiFi adapters (RTL8811AU / 8821AU such as the ALFA AWUS036ACS, RTL8812BU / 8822BU, RTL8814AU, MT7612U, RTL8187, RT3070 or, experimental, RT5370, MT7610U, AR9271 and the WiFi 6E MT7921AU - ALFA AWUS1900, AWUS036ACM, AWUS036H, AWUS036NH / NEH, AWUS036NHA, AWUS036AXML), " else "") + "and an RTL-SDR dongle to hear two-way radios transmitting nearby (signal strength only, nothing decoded). An OUI-SPY board over Bluetooth is paired in Settings.", small = true)
     }
 
     private fun permissions() {
-        header("Permissions", "Android needs your OK before any app can hear nearby Bluetooth and WiFi devices.")
+        header("Permissions", if (!Prefs.BLUETOOTH && !Prefs.WIFI) "Android needs your OK to use your location for the warnings."
+            else "Android needs your OK before any app can hear nearby Bluetooth" + (if (Prefs.WIFI) " and WiFi" else "") + " devices.")
         val missing = Permissions.missingRequired(this)
         val optionalMissing = Permissions.optional().filterNot { Permissions.granted(this, it) }
         if (missing.isEmpty()) {
-            para("✓ Location and nearby-devices access granted.")
+            para(if (Prefs.BLUETOOTH) "✓ Location and nearby-devices access granted." else "✓ Location access granted.")
         } else {
-            para("• Location - Android requires it to read WiFi scan results.\n• Nearby devices - to hear Bluetooth advertisements.")
+            para((if (Prefs.WIFI) "• Location - Android requires it to read WiFi scan results." else "• Location - for camera, speed and school zone warnings.") + (if (Prefs.BLUETOOTH) "\n• Nearby devices - to hear Bluetooth advertisements." else ""))
             button("Grant permissions") {
                 permissionLauncher.launch((Permissions.required() + Permissions.optional()).toTypedArray())
             }

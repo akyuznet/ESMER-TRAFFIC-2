@@ -143,6 +143,7 @@ object Voice {
         holdFocus(ctx, attrs)
         engine.setAudioAttributes(attrs)
         engine.setSpeechRate(Prefs.voiceRate(ctx))
+        engine.setPitch(Prefs.voicePitch(ctx))
         val session = if (boostFailed) null else boostedSession(ctx)
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f)

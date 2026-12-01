@@ -116,8 +116,21 @@ class WazeWatchTest {
         // 150 m up the road but 120 m to the east: a parallel street, not the one you are on.
         watch.ingest(listOf(reportAt("beside", 150.0, 120.0)), WazePolice.VIA_DIRECT, 1_000L)
         watch.evaluate(1_000L + WazeWatch.ROAD_HOLD_MS, publish = false)
-        assertTrue(alerts.toString(), alerts.isEmpty())
+        // Shown (banner, map, rings) but never said: off your road.
+        assertEquals(alerts.toString(), listOf(Level.NOTIFY), alerts.map { it.level })
         assertEquals("still on the list and the map", 1, WazePolice.latest.size)
+        watch.evaluate(2_000L + WazeWatch.ROAD_HOLD_MS, publish = false)
+        assertEquals("shown once", 1, alerts.size)
+    }
+
+    @Test
+    fun withVoiceForAllAReportOffYourRoadStaysOutOfTheAlertsAsBefore() {
+        Prefs.setWazeAheadOnly(ctx, true)
+        Prefs.setVoiceOnlyOnRoad(ctx, false)
+        here = fix(10.0, 10.0, bearing = 0f, speed = 15f)
+        watch.ingest(listOf(reportAt("beside", 150.0, 120.0)), WazePolice.VIA_DIRECT, 1_000L)
+        watch.evaluate(1_000L + WazeWatch.ROAD_HOLD_MS, publish = false)
+        assertTrue(alerts.toString(), alerts.isEmpty())
     }
 
     @Test

@@ -47,6 +47,11 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
         private const val CAM_CONES = "rf-camera-cones"
         private const val TRACE = "rf-trace"; private const val DRONE_LINES = "rf-drone-lines"
         private const val TOWERS = "rf-towers"; private const val CCTV = "rf-cctv"; private const val CAMERAS = "rf-cameras"
+/** Waves around upcoming alerts ([com.rfsentinel.app.alpr.UpcomingAlerts]): one layer per ring, "rf-ripple-0".. */
+private const val RIPPLE = "rf-ripple"
+/** NSW school zones ([com.rfsentinel.app.limits.SchoolZones]): fill, outline and limit label, from this zoom. */
+private const val SCHOOL = "rf-school"
+private const val SCHOOL_MIN_ZOOM = 12.0
         private const val DEVICES = "rf-devices"; private const val DOTS = "rf-device-dots"; private const val LABELS = "rf-device-labels"
         private const val WAZE = "rf-waze"; private const val DRONE_OPS = "rf-drone-ops"; private const val DRONES = "rf-drones"
         private const val AIRCRAFT = "rf-aircraft"
@@ -151,7 +156,7 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
 
     /** Every layer, as map style JSON (the same on both engines). */
     private fun addLayers(dark: Boolean) {
-        listOf(NAV_ROUTES, NAV_PLACES, PRECISION, CONES, CAM_CONES, TRACE, DRONE_LINES, TOWERS, CCTV, CAMERAS, PINGS, DEVICES, WIGLE, ASKED, WAZE, DRONE_OPS, DRONES, AIRCRAFT)
+        listOf(NAV_ROUTES, NAV_PLACES, SCHOOL, PRECISION, CONES, CAM_CONES, TRACE, DRONE_LINES, TOWERS, CCTV, RIPPLE, CAMERAS, PINGS, DEVICES, WIGLE, ASKED, WAZE, DRONE_OPS, DRONES, AIRCRAFT)
             .forEach { map.addSource(it) }
         fun get(k: String) = a("get", k)
         val color = a("to-color", get("color"))
@@ -185,6 +190,18 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
                 paint = o("line-color" to "#FFFFFF", "line-width" to 11.0)),
             layer("$NAV_ROUTES-line", "line", NAV_ROUTES, filter = a("==", get("sel"), true), layout = routeLine,
                 paint = o("line-color" to NAV_ROUTE_COLOR, "line-width" to 7.0)),
+            // NSW school zones: amber while running, faint (dashed edge) otherwise; the limit on each, close in.
+            layer("$SCHOOL-fill", "fill", SCHOOL, minzoom = SCHOOL_MIN_ZOOM, paint = o(
+                "fill-color" to a("case", a("==", get("active"), true), "#FFC400", "#FFE082"),
+                "fill-opacity" to a("case", a("==", get("active"), true), 0.38, 0.14))),
+            layer("$SCHOOL-line", "line", SCHOOL, minzoom = SCHOOL_MIN_ZOOM, filter = a("==", get("active"), true),
+                paint = o("line-color" to "#FF6F00", "line-width" to 2.5)),
+            layer("$SCHOOL-idle", "line", SCHOOL, minzoom = SCHOOL_MIN_ZOOM, filter = a("!=", get("active"), true),
+                paint = o("line-color" to "#FFB300", "line-width" to 1.2, "line-opacity" to 0.7, "line-dasharray" to a(3.0, 2.0))),
+            layer("$SCHOOL-label", "symbol", SCHOOL, minzoom = 15.0,
+                layout = o("text-field" to get("label"), "text-font" to font, "text-size" to 11.0, "text-optional" to true),
+                paint = o("text-color" to a("case", a("==", get("active"), true), "#BF360C", "#8D6E63"),
+                    "text-halo-color" to "#FFFFFF", "text-halo-width" to 1.5)),
             // Pinpointed devices: the circle each is very likely in, in its colour.
             layer("$PRECISION-fill", "fill", PRECISION, paint = o("fill-color" to color, "fill-opacity" to 0.18)),
             layer("$PRECISION-line", "line", PRECISION, paint = o("line-color" to color, "line-width" to 1.5, "line-opacity" to 0.7)),
@@ -199,6 +216,12 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
             layer(DRONE_LINES, "line", paint = o("line-color" to DRONE_COLOR, "line-width" to 2.5, "line-dasharray" to a(4.0, 2.5))),
             layer(TOWERS, "symbol", layout = o("icon-image" to "rf-tower", *overlap)),
             layer(CCTV, "symbol", minzoom = CCTV_MIN_ZOOM, layout = o("icon-image" to get("icon"), *overlap)),
+            // Upcoming alerts: rings growing out from under the icon, flat on the road in 3D; sized and faded by [animateRipples].
+            *Array(Ripple.RINGS) { i ->
+                layer("$RIPPLE-$i", "circle", RIPPLE, paint = o("circle-color" to hex(Ripple.FILL), "circle-radius" to Ripple.FROM_DP.toDouble(),
+                    "circle-opacity" to 0.0, "circle-stroke-color" to hex(Ripple.EDGE), "circle-stroke-width" to Ripple.EDGE_DP.toDouble(), "circle-stroke-opacity" to 0.0,
+                    "circle-pitch-alignment" to "map"))
+            },
             // Plate, speed and red-light cameras; the ones whose alerts you turned off, faded.
             layer(CAMERAS, "symbol", minzoom = CAMERAS_MIN_ZOOM, layout = o("icon-image" to get("icon"), *overlap),
                 paint = o("icon-opacity" to get("opacity"))),
@@ -266,6 +289,37 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
     }
 
     /** Devices (and their pinpoint circles); returns what was drawn. */
+    /** The school zones drawn ([maybeRedrawStatic]): redrawn as they start and stop ([drawSchoolZones]). */
+    private var schoolZones: List<com.rfsentinel.app.limits.SchoolZones.Zone> = emptyList()
+
+    /** The school zones in view, amber while they're running now (again each half minute: they start and stop). */
+    fun drawSchoolZones() {
+        if (!ready()) return
+        val now = java.time.LocalDateTime.now()
+        set(SCHOOL, schoolZones.map { z ->
+            val active = z.runningAt(now)
+            GeoJson.feature(GeoJson.polygon(z.lats.indices.map { z.lats[it] to z.lons[it] }),
+                "id" to z.id.toString(), "active" to active, "label" to if (active) "SCHOOL ${z.limitKmh}" else "${z.limitKmh}")
+        })
+    }
+
+    /** The upcoming alerts' places (when they change); [animateRipples] moves the waves. */
+    fun drawRipples(spots: List<com.rfsentinel.app.alpr.UpcomingAlerts.Spot>) {
+        if (!ready()) return
+        set(RIPPLE, spots.map { GeoJson.feature(GeoJson.point(it.lat, it.lon)) })
+    }
+
+    /** One frame of the waves. */
+    fun animateRipples(nowMs: Long) {
+        if (!ready()) return
+        for (i in 0 until Ripple.RINGS) {
+            val p = Ripple.phase(i, nowMs)
+            map.setPaintNumber("$RIPPLE-$i", "circle-radius", Ripple.radiusDp(p))
+            map.setPaintNumber("$RIPPLE-$i", "circle-opacity", Ripple.fillAlpha(p))
+            map.setPaintNumber("$RIPPLE-$i", "circle-stroke-opacity", Ripple.edgeAlpha(p))
+        }
+    }
+
     fun drawPins(shown: List<MapPin>) {
         if (!ready()) return
         pins = shown.associateBy { it.mac }
@@ -472,13 +526,18 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
             GeoJson.feature(GeoJson.point(t.bestLat!!, t.bestLon!!), "id" to t.key)
         })
 
+        schoolZones = if (Prefs.showSchoolZones(activity) && map.camera.zoom >= SCHOOL_MIN_ZOOM && com.rfsentinel.app.limits.SchoolZones.loaded)
+            com.rfsentinel.app.limits.SchoolZones.inBox(so, w, n, e).take(800) else emptyList()
+        drawSchoolZones()
+
         maybeFetchCameras(view)
         val took = android.os.SystemClock.elapsedRealtime() - drawStart
         if (took > 100) android.util.Log.i("RfMap", "Cameras, CCTV and towers drawn in $took ms (${cameras.size} + ${cctvs.size} + ${towers.size})")
     }
 
     private fun clearStatic() {
-        listOf(CAMERAS, CAM_CONES, CCTV, CONES, TOWERS).forEach { set(it, emptyList()) }
+        listOf(CAMERAS, CAM_CONES, CCTV, CONES, TOWERS, SCHOOL).forEach { set(it, emptyList()) }
+        schoolZones = emptyList()
         cameras = emptyMap(); cctvs = emptyMap(); towers = emptyMap(); staticBox = null
     }
 
@@ -547,7 +606,7 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
         val r = 22f * activity.resources.displayMetrics.density
         val box = RectF(x - r, y - r, x + r, y + r)
         val asked = listOf(AIRCRAFT to "hex", WAZE to "id", DRONES to "mac", DRONE_OPS to "mac", DOTS to "mac",
-            CAMERAS to "id", CCTV to "id", TOWERS to "id", WIGLE to "id", ASKED to "id", PINGS to "mac", "$PRECISION-fill" to "mac")
+            CAMERAS to "id", CCTV to "id", TOWERS to "id", WIGLE to "id", ASKED to "id", PINGS to "mac", "$PRECISION-fill" to "mac", "$SCHOOL-fill" to "id")
         map.query(box, asked) { found ->
             if (activity.isFinishing || activity.isDestroyed) return@query
             safe("tap") { showTapped(found, me) }
@@ -576,7 +635,15 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
         cctv.firstNotNullOfOrNull { cctvs[it] }?.let { MapDialogs.showCctv(activity, it); return }
         tower.firstNotNullOfOrNull { towers[it] }?.let { MapDialogs.showTower(activity, it); return }
         // Inside a pinpointed device's circle, with nothing else under the finger.
-        found[11].distinct().mapNotNull { pins[it] }.takeIf { it.isNotEmpty() }?.let { MapDialogs.showPins(activity, it) }
+        found[11].distinct().mapNotNull { pins[it] }.takeIf { it.isNotEmpty() }?.let { MapDialogs.showPins(activity, it); return }
+        // In a school zone: its times, whether it's running, the term dates.
+        found.getOrNull(12)?.firstNotNullOfOrNull { it.toIntOrNull()?.let(com.rfsentinel.app.limits.SchoolZones::byId) }?.let { z ->
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
+                .setTitle("School zone · ${z.limitKmh} km/h")
+                .setMessage(com.rfsentinel.app.limits.SchoolZones.describe(z, java.time.LocalDateTime.now()))
+                .setPositiveButton("OK", null)
+                .show()
+        }
     }
 
     private operator fun <T> List<T>.component6() = this[5]

@@ -98,12 +98,12 @@ class HomeScreen(carContext: CarContext) : LiveScreen(carContext) {
         }
         rows += row("Nearby devices (${m.devices})", "Flagged, trackers, drones and more",
             icon = R.drawable.ic_car_drone, browsable = true) { screenManager.push(NearbyDevicesScreen(carContext)) }
-        if (m.camera == null && m.cellSummary != null) {
+        if (Prefs.CELL_NETWORK && m.camera == null && m.cellSummary != null) {
             rows += row("Cell towers", m.cellSummary, icon = R.drawable.ic_car_tower, browsable = true) {
                 screenManager.push(CellsScreen(carContext))
             }
         }
-        rows += row("More", "Snooze alerts, voice, cell towers, hardware", icon = R.drawable.ic_car_more, browsable = true) {
+        rows += row("More", listOfNotNull("Snooze alerts", "voice", "cell towers".takeIf { Prefs.CELL_NETWORK }, "hardware".takeIf { Prefs.EXTERNAL_HARDWARE }).joinToString(", "), icon = R.drawable.ic_car_more, browsable = true) {
             screenManager.push(MoreScreen(carContext))
         }
         // More must stay reachable even when the host limits the row count.

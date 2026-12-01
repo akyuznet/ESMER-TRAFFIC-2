@@ -218,6 +218,11 @@
 
             <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"
+                android:id="@+id/openStartSwitch"
+                android:text="When the app opens" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                style="@style/SettingsControl"
                 android:id="@+id/carAutoSwitch"
                 android:text="In the car" />
 

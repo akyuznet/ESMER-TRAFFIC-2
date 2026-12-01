@@ -112,6 +112,9 @@ android {
     // Native libraries stored compressed: a much smaller APK to download (unpacked once at install).
     packaging { jniLibs { useLegacyPackaging = true } }
 
+    // NSW's speed limits (from ESMERTRAFFIC) are mapped straight out of the APK, which a compressed asset cannot be.
+    androidResources { noCompress.add("speed_limits_nsw.bin") }
+
     // No Google-encrypted dependency list in the APK or bundle (F-Droid's scanner flags it; only Play reads it).
     dependenciesInfo {
         includeInApk = false

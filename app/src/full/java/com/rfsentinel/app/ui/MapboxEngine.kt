@@ -207,6 +207,10 @@ internal class MapboxEngine(private val context: Context) : MapEngine {
         live()?.setStyleLayerProperty(layer, name, Value.valueOf(value))
     }
 
+    override fun setPaintNumber(layer: String, name: String, value: Float) {
+        live()?.setStyleLayerProperty(layer, name, Value.valueOf(value.toDouble()))
+    }
+
     private fun json(text: String): Value = Value.fromJson(text).let { it.value ?: throw IllegalArgumentException(it.error) }
 
     // ---- camera ----
@@ -361,7 +365,8 @@ internal class MapboxEngine(private val context: Context) : MapEngine {
                      else FollowPuckViewportStateBearing.Constant(0.0))
             .build()
         val state = followState ?: vp.makeFollowPuckViewportState(options).also { followState = it }
-        state.options = options
+        // Setting the options restarts the follow animation: only when they changed.
+        if (state.options != options) state.options = options
         val status = vp.status
         if (status is ViewportStatus.State && status.state === state) return
         val transition = if (ms <= 0) vp.makeImmediateViewportTransition()

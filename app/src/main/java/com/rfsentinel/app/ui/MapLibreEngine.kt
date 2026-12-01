@@ -292,6 +292,10 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
         style()?.getLayer(layer)?.setProperties(PaintPropertyValue(name, value))
     }
 
+    override fun setPaintNumber(layer: String, name: String, value: Float) {
+        style()?.getLayer(layer)?.setProperties(PaintPropertyValue(name, value))
+    }
+
     // ---- camera ----
 
     override val camera: MapEngine.Camera get() {

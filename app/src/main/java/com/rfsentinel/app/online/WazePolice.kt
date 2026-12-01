@@ -88,10 +88,10 @@ object WazePolice {
          * street or the far side of a dual carriageway falls outside it. True when the heading is unknown:
          * there is then nothing to go on, so nothing is ruled out.
          */
-        fun maybeOnMyWay(): Boolean {
+        fun maybeOnMyWay(baseM: Double = CORRIDOR_BASE_M): Boolean {
             val rel = relDeg ?: return true
             if (abs(rel) > 90f) return false
-            return (lateralM ?: return true) <= corridorM(distanceM)
+            return (lateralM ?: return true) <= corridorM(distanceM, baseM)
         }
     }
 
@@ -100,14 +100,16 @@ object WazePolice {
      * or along [lastHeading] (kept a while when you stop) when the fix has none. With no heading at all
      * there is no "ahead", so the report stays quiet.
      */
-    fun quietWhenUnsure(w: Where, lastHeading: Double?, meLat: Double, meLon: Double, lat: Double, lon: Double): Boolean {
-        if (w.relDeg != null) return !w.maybeOnMyWay()
+    fun quietWhenUnsure(w: Where, lastHeading: Double?, meLat: Double, meLon: Double, lat: Double, lon: Double,
+                        baseM: Double = CORRIDOR_BASE_M): Boolean {
+        if (w.relDeg != null) return !w.maybeOnMyWay(baseM)
         val h = lastHeading ?: return true
-        return !where(meLat, meLon, h, lat, lon).maybeOnMyWay()
+        return !where(meLat, meLon, h, lat, lon).maybeOnMyWay(baseM)
     }
 
     /** Half-width of the "could be my road" corridor at [distanceM]: a road's width plus room for bends. */
-    fun corridorM(distanceM: Double): Double = (CORRIDOR_BASE_M + CORRIDOR_SPREAD * distanceM).coerceAtMost(CORRIDOR_MAX_M)
+    fun corridorM(distanceM: Double, baseM: Double = CORRIDOR_BASE_M): Double =
+        (baseM + CORRIDOR_SPREAD * distanceM).coerceAtMost(maxOf(CORRIDOR_MAX_M, baseM))
 
     /** The corridor at your own position: a wide road plus the usual GPS error. */
     private const val CORRIDOR_BASE_M = 30.0

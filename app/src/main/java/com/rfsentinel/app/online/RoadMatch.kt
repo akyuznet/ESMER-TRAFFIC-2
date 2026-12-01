@@ -115,8 +115,11 @@ object RoadMatch {
         return Path(xs.toDoubleArray(), ys.toDoubleArray(), along.toDoubleArray(), used, roadOf.toIntArray(), stoppedForData, f, idx, headingDeg)
     }
 
-    /** Whether the report at ([lat], [lon]) is on [path] - your road ahead - and how far along it. */
-    fun check(path: Path?, lat: Double, lon: Double): Pair<Verdict, Double?> {
+    /**
+     * Whether the report at ([lat], [lon]) is on [path] - your road ahead - and how far along it. [maxM]: how far
+     * from the road it can be and still count as on it (Settings: "On my road within").
+     */
+    fun check(path: Path?, lat: Double, lon: Double, maxM: Double = REPORT_MAX_M): Pair<Verdict, Double?> {
         if (path == null) return Verdict.UNKNOWN to null
         val (x, y) = path.frame.toXY(lat, lon)
         // Nearest point of your road ahead.
@@ -132,7 +135,7 @@ object RoadMatch {
         }
         val ahead = angleDiff(dirOf(0.0, 0.0, x, y), path.headingDeg) <= 90
         // Right where you are and the wrong way: just behind you.
-        if (bestAlong < 20.0 && best <= REPORT_MAX_M && hypot(x, y) > 10 && !ahead) return Verdict.BEHIND to null
+        if (bestAlong < 20.0 && best <= maxM && hypot(x, y) > 10 && !ahead) return Verdict.BEHIND to null
 
         // The road the report itself is on, when it isn't yours.
         val other = path.roads.nearest(x, y, REPORT_MAX_M).filter { key(it.road, it.seg) !in path.used }.minByOrNull { it.dist }
@@ -147,12 +150,24 @@ object RoadMatch {
             if (!parallel && other.dist + 6 < best) return Verdict.OTHER_ROAD to null
             if (parallel && other.dist + 10 < best) return Verdict.OTHER_ROAD to null
         }
-        if (best > REPORT_MAX_M) {
+        if (best > maxM) {
             // Off the stretch that's loaded: it may still be on your road further on.
             if (path.stoppedForData && hypot(x - path.xs.last(), y - path.ys.last()) < hypot(x, y)) return Verdict.UNKNOWN to null
             return (if (ahead) Verdict.OTHER_ROAD else Verdict.BEHIND) to null
         }
         return Verdict.ON_MY_ROAD to bestAlong
+    }
+
+    /**
+     * How far ([lat], [lon]) is from your road ahead, and whether it is in front of you; null without a path.
+     * For a red-light camera whose direction isn't known: one at your own intersection may watch your road.
+     */
+    fun offset(path: Path?, lat: Double, lon: Double): Pair<Double, Boolean>? {
+        if (path == null) return null
+        val (x, y) = path.frame.toXY(lat, lon)
+        var best = Double.MAX_VALUE
+        for (i in 0 until path.xs.size - 1) best = minOf(best, pointToSegment(x, y, path.xs[i], path.ys[i], path.xs[i + 1], path.ys[i + 1]).first)
+        return best to (angleDiff(dirOf(0.0, 0.0, x, y), path.headingDeg) <= 90)
     }
 
     // ---- geometry ----------------------------------------------------------------------------------

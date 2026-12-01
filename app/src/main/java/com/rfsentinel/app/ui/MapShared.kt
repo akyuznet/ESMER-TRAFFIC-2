@@ -219,7 +219,12 @@ internal object MapDialogs {
         val userDir = if (cam.direction == null) com.rfsentinel.app.alpr.CameraDirections.userSet(a, cam.osmId) else null
         val text = buildString {
             if (ignored) append("Alerts for this camera are off.\n\n")
-            append(when (cam.type) {
+            val builtIn = com.rfsentinel.app.alpr.BundledCameras.isBundled(cam)
+            if (builtIn) append(when (cam.type) {
+                com.rfsentinel.app.alpr.KnownCamera.Kind.RED_LIGHT -> "A red-light camera"
+                else -> "A speed camera"
+            } + " from the app's built-in camera list (imported from ESMERTRAFFIC).\n\n")
+            else append(when (cam.type) {
                 com.rfsentinel.app.alpr.KnownCamera.Kind.ALPR -> "A license-plate reader mapped in OpenStreetMap.\n\n"
                 com.rfsentinel.app.alpr.KnownCamera.Kind.SPEED -> "A speed camera mapped in OpenStreetMap.\n\n"
                 com.rfsentinel.app.alpr.KnownCamera.Kind.RED_LIGHT -> "A red-light camera mapped in OpenStreetMap.\n\n"
@@ -228,8 +233,9 @@ internal object MapDialogs {
             cam.operator?.let { append("Operator: $it\n") }
             cam.direction?.let { append("Faces: $it°\n") }
             userDir?.let { append("Faces: ${compass(it).lowercase()} (set by you)\n") }
-            append("OSM: ${cam.osmId}\n\n")
-            append("These cameras send their data over cellular or wire and have no Bluetooth/WiFi signature, so they can't be detected by radio - this map is the only warning. Mobile speed cameras move and are rarely mapped.\n\nMap data © OpenStreetMap contributors (ODbL).")
+            if (builtIn) append("Source: ${com.rfsentinel.app.alpr.BundledCameras.source(cam)}\n\n") else append("OSM: ${cam.osmId}\n\n")
+            append("These cameras send their data over cellular or wire and have no Bluetooth/WiFi signature, so they can't be detected by radio - this map is the only warning. Mobile speed cameras move and are rarely mapped.\n\nMap data © OpenStreetMap contributors (ODbL)" +
+                (if (builtIn) "; Transport for NSW (CC BY 4.0)." else "."))
         }
         MaterialAlertDialogBuilder(a)
             .setTitle(cam.label)
@@ -247,7 +253,10 @@ internal object MapDialogs {
                 else setNegativeButton("Close", null)
             }
             .setNeutralButton("Open in OpenStreetMap") { _, _ ->
-                runCatching { a.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.openstreetmap.org/${cam.osmId}"))) }
+                // A built-in camera has no OSM element of its own: open the map at its position instead.
+                val url = if (com.rfsentinel.app.alpr.BundledCameras.isBundled(cam)) "https://www.openstreetmap.org/?mlat=${cam.lat}&mlon=${cam.lon}#map=18/${cam.lat}/${cam.lon}"
+                    else "https://www.openstreetmap.org/${cam.osmId}"
+                runCatching { a.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
             }
             .show()
     }

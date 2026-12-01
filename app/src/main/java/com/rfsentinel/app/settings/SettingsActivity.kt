@@ -395,6 +395,7 @@ class SettingsActivity : AppCompatActivity() {
         val current = Prefs.voiceRate(this)
         binding.voiceRateGroup.check(rates.minByOrNull { kotlin.math.abs(it.value - current) }!!.key)
         binding.voiceRateGroup.setOnCheckedChangeListener { _, id -> rates[id]?.let { Prefs.setVoiceRate(this, it) } }
+        setupVoicePitch()
         // Louder than the phone's volume alone allows: music in the car often drowns the voice.
         fun boostLabel(db: Int) = "Voice loudness: " + if (db == 0) "normal" else "+$db dB"
         binding.voiceBoostSlider.value = Prefs.voiceBoostDb(this).toFloat()
@@ -824,12 +825,13 @@ class SettingsActivity : AppCompatActivity() {
         Section("detect", binding.headerDetect, binding.sectionDetect,
             "Each type of equipment can be turned on or off. Network / home cameras are off by default (many false alarms).\n\n" +
                 "GPS / satellite checks cover every system the phone hears: GPS, GLONASS, Galileo, BeiDou, QZSS and NavIC.\n\n" +
-                "Two-way radio needs an RTL-SDR dongle or a HackRF on USB.\n\n" +
-                "Police aircraft and Waze reports are online sources, off by default. Aircraft: every minute, a position " +
+                (if (Prefs.SDR) "Two-way radio needs an RTL-SDR dongle or a HackRF on USB.\n\n" else "") +
+                (if (Prefs.AIRCRAFT) "Police aircraft and Waze reports are online sources, off by default. Aircraft: every minute, a position " +
                 "rounded to about 1 km goes to the community ADS-B feeds adsb.fi / adsb.lol; matched against a list of " +
                 "about 1,400 US and Canadian law-enforcement aircraft, plus unlisted aircraft circling low overhead. Only a strong match " +
                 "within the alert distance alerts; the rest are listed and logged. With an RTL-SDR " +
-                "set up as an ADS-B receiver, aircraft are also heard directly, and the online feeds can be turned off. " +
+                "set up as an ADS-B receiver, aircraft are also heard directly, and the online feeds can be turned off. "
+                else "Waze reports are an online source, off by default. ") +
                 "Waze: crowd reports (police, and any other kind you tick), at your own risk. Either through your own OpenWeb Ninja key " +
                 "(Waze never sees you), or Waze direct: no key, free, but an anonymous Waze account on this phone sends Waze (Google) your " +
                 "IP address and a position rounded to a 1 km grid.\n" +
@@ -873,6 +875,8 @@ class SettingsActivity : AppCompatActivity() {
                 "Other Sentinels: devices sent over the Meshtastic mesh or the internet relay (default 16 min, until they're sent again)."),
         Section("autostart", binding.headerAutoStart, binding.sectionAutoStart,
             "When the phone starts: begins scanning after a reboot.\n\n" +
+                "When the app opens: begins scanning each time you open the app, so camera and other alerts are on " +
+                "without tapping Start. Stopping it by hand keeps it stopped until the app is opened again.\n\n" +
                 "In the car: starts scanning when the phone connects to your car's Bluetooth and stops when you leave. " +
                 "Android Auto also starts it when RF Sentinel opens on the car screen.\n\n" +
                 "Record a trace in the car: records a GPS trace from the moment the phone connects to your car until you leave, " +
@@ -891,7 +895,13 @@ class SettingsActivity : AppCompatActivity() {
                 "Everything within the download radius around you is fetched in the background; they show from city zoom, with a " +
                 "shaded area where their direction is mapped when you zoom in close. Most are wired, so the scan can't detect them. " +
                 "Public ones by default; private outdoor and indoor ones on request. Map only, no alerts.\n\n" +
-                "Delete downloaded cameras: removes the saved plate, speed, red-light and CCTV cameras (they download again as you use the map)."),
+                "Delete downloaded cameras: removes the saved plate, speed, red-light and CCTV cameras (they download again as you use the map).\n\n" +
+                "Warn when over the speed limit: says \"Speed limit 60\" when you've been more than the set margin over the posted limit " +
+                "for 4 seconds, then at most once a minute while you stay over (at once if the limit drops, e.g. into a school zone). " +
+                "Don't warn below: no over-speed warning while you're driving slower than this (Off = always warn). " +
+                "In NSW the limits are Transport for NSW's speed zones and school zones (with their hours and term dates), built into the app " +
+                "and working offline (CC BY 4.0). Elsewhere it uses the route's limits while navigating, or the route server's when " +
+                "Map > speed limit without a destination is on. Needs scanning to be running."),
         Section("cell", binding.headerCell, binding.sectionCell,
             "Tower change alerts are frequent while driving; most useful when parked.\n\n" +
                 "Turning off \"Allow 2G\" (Android 12+) is the strongest protection against fake towers: " +
@@ -1062,7 +1072,13 @@ class SettingsActivity : AppCompatActivity() {
         val ripple = android.util.TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }.resourceId
         val divider = androidx.core.graphics.ColorUtils.setAlphaComponent(
             com.google.android.material.color.MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurface), 0x22)
-        sections().forEachIndexed { i, s ->
+        if (!Prefs.CELL_NETWORK) { binding.headerCell.visibility = View.GONE; binding.sectionCell.visibility = View.GONE }
+        if (!Prefs.WIFI) binding.root.post { if (!isFinishing) hideWifi() } // once every setting (and its info row) is built
+        if (!Prefs.BLUETOOTH) binding.root.post { if (!isFinishing) hideBluetooth() }
+        if (!Prefs.SDR) { binding.headerRadio.visibility = View.GONE; binding.sectionRadio.visibility = View.GONE }
+        if (!Prefs.EXTERNAL_HARDWARE) { binding.headerHardware.visibility = View.GONE; binding.sectionHardware.visibility = View.GONE }
+        sections().filter { (Prefs.CELL_NETWORK || it.key != "cell") && (Prefs.SDR || it.key != "radio") &&
+            (Prefs.EXTERNAL_HARDWARE || it.key != "hardware") }.forEachIndexed { i, s ->
             val parent = s.header.parent as android.widget.LinearLayout
             val at = parent.indexOfChild(s.header)
             parent.removeView(s.header)
@@ -1172,7 +1188,235 @@ class SettingsActivity : AppCompatActivity() {
             switchWas[this] = isChecked
         }
         binding.categoryContainer.addView(detectRow(mappedCamerasSwitch!!,
-            "Alerts for cameras mapped in OpenStreetMap, whether or not detected cameras are on. Choose which kinds under Known cameras."))
+            "Alerts for plate cameras mapped in OpenStreetMap, whether or not detected cameras are on. Speed and red-light cameras have their own switch under Known cameras."))
+    }
+
+    /**
+     * Settings > Known cameras > Warn when over the speed limit, and by how much. Built here rather than in the layout:
+     * the settings layout is at the limit of views its generated binding can hold.
+     */
+    /** Settings > Alerts: the alert sound, classic or a calmer one; each choice plays as you pick it. Built in code (binding limit). */
+    private fun setupAlertSoundStyle() {
+        val box = binding.soundSwitch.parent as android.view.ViewGroup
+        val names = com.rfsentinel.app.util.Beeper.STYLE_NAMES
+        val button = android.widget.Button(this, null, 0, R.style.SettingsTextButton)
+        fun show() { button.text = "Alert sound style: " + names[Prefs.alertSoundStyle(this)].substringBefore(" (") }
+        show()
+        button.setOnClickListener {
+            var picked = Prefs.alertSoundStyle(this)
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Alert sound style")
+                .setSingleChoiceItems(names, picked) { _, which ->
+                    picked = which
+                    com.rfsentinel.app.util.AlertPlayer.previewStyle(this, which)
+                }
+                .setPositiveButton("OK") { _, _ -> Prefs.setAlertSoundStyle(this, picked); show() }
+                .setNegativeButton("Cancel", null)
+                .setOnDismissListener { com.rfsentinel.app.util.AlertPlayer.stopPreview(false) }
+                .show()
+        }
+        box.addView(button, box.indexOfChild(binding.soundSwitch) + 1)
+        info(button, "The sound every alert makes (cameras, over the speed limit, devices). Classic is the original: sharp beeps, " +
+            "or the radar-detector warble when Radar-detector sound is on. Soft chime, Gentle bell, Warm two-tone, Marimba and " +
+            "Soft ping are calmer and the same for every alert. No sound leaves the voice and vibration. Each choice plays as you pick it.")
+    }
+
+    /** Settings > Voice: a deeper (calmer), normal or higher voice; each choice is spoken. Built in code (binding limit). */
+    private fun setupVoicePitch() {
+        val box = binding.voiceRateGroup.parent as android.view.ViewGroup
+        val label = TextView(this, null, 0, R.style.SettingsLabel).apply { text = "Voice tone" }
+        val pitches = listOf("Deeper (calm)" to 0.85f, "Normal" to 1.0f, "Higher" to 1.15f)
+        val group = android.widget.RadioGroup(this).apply { orientation = android.widget.RadioGroup.HORIZONTAL }
+        val current = Prefs.voicePitch(this)
+        val closest = pitches.indices.minByOrNull { kotlin.math.abs(pitches[it].second - current) } ?: 1
+        pitches.forEachIndexed { i, (name, _) ->
+            group.addView(android.widget.RadioButton(this).apply { id = View.generateViewId(); text = name; isChecked = i == closest })
+        }
+        group.setOnCheckedChangeListener { g, id ->
+            val i = (0 until g.childCount).firstOrNull { g.getChildAt(it).id == id } ?: return@setOnCheckedChangeListener
+            Prefs.setVoicePitch(this, pitches[i].second)
+            com.rfsentinel.app.util.AlertPlayer.testVoice(this, binding.shortVoiceSwitch.isChecked)
+        }
+        val at = box.indexOfChild(binding.voiceRateGroup) + 1
+        box.addView(label, at)
+        box.addView(group, at + 1)
+    }
+
+    private fun setupOverSpeed() {
+        val section = binding.sectionCameras
+        var at = section.indexOfChild(binding.speedCameraSwitch) + 1
+        val range = com.rfsentinel.app.limits.OverSpeed.DELTA_RANGE
+        val label = TextView(this, null, 0, R.style.SettingsLabel).apply { setPadding(dp(24), paddingTop, paddingRight, paddingBottom) }
+        fun show(kmh: Int) { label.text = "Warn when over by: $kmh km/h" }
+        val delta = slider(range.first, range.last, Prefs.overSpeedDeltaKmh(this), 1,
+            "How far over the speed limit before warning, in km/h", { "$it km/h" }) { Prefs.setOverSpeedDeltaKmh(this, it) }
+        delta.addOnChangeListener { _, value, _ -> show(value.toInt()) }
+        show(delta.value.toInt())
+        val minLabel = TextView(this, null, 0, R.style.SettingsLabel).apply { setPadding(dp(24), paddingTop, paddingRight, paddingBottom) }
+        fun showMin(kmh: Int) { minLabel.text = if (kmh == 0) "Don't warn below: off (always warn)" else "Don't warn below: $kmh km/h" }
+        val minRange = com.rfsentinel.app.limits.OverSpeed.MIN_SPEED_RANGE
+        val minSpeed = slider(minRange.first, minRange.last, Prefs.overSpeedMinKmh(this), 5,
+            "No over-speed warning below this speed, in km/h; 0 for always", { if (it == 0) "Off" else "$it km/h" }) { Prefs.setOverSpeedMinKmh(this, it) }
+        minSpeed.addOnChangeListener { _, value, _ -> showMin(value.toInt()) }
+        showMin(minSpeed.value.toInt())
+        fun enable(on: Boolean) {
+            delta.isEnabled = on; label.alpha = if (on) 1f else 0.5f
+            minSpeed.isEnabled = on; minLabel.alpha = if (on) 1f else 0.5f
+        }
+        val sw = SwitchMaterial(this).apply {
+            text = "Warn when over the speed limit"
+            bindLive(Prefs.overSpeedAlerts(this@SettingsActivity)) { on -> Prefs.setOverSpeedAlerts(this@SettingsActivity, on); enable(on) }
+        }
+        enable(sw.isChecked)
+        section.addView(sw, at++)
+        section.addView(label, at++)
+        section.addView(delta, at++)
+        section.addView(minLabel, at++)
+        section.addView(minSpeed, at++)
+        val close = SwitchMaterial(this).apply {
+            text = "Loud warning if speeding 5 s before a camera or police"
+            bindLive(Prefs.closeWarning(this@SettingsActivity)) { Prefs.setCloseWarning(this@SettingsActivity, it) }
+        }
+        section.addView(close, at++)
+        info(close, "A second warning, about 5 seconds before a speed or red-light camera (or a police report from Waze, " +
+            "including their mobile speed cameras) that already warned, if you are still over the limit by more than the " +
+            "margin above. The limit is the camera's own when it's mapped, else the road's. It's a loud siren, unlike every " +
+            "other alert, whatever alert sound you chose, then \"Slow down!\". Only the mute or snooze keeps it quiet.")
+        val test = android.widget.Button(this, null, 0, R.style.SettingsTextButton).apply {
+            text = "Test loud warning"
+            setOnClickListener {
+                com.rfsentinel.app.ui.CenterAlert.show(this@SettingsActivity, com.rfsentinel.app.ui.CenterAlert.Kind.URGENT, "Slow down!", "Speed camera ahead · limit 60 km/h")
+                com.rfsentinel.app.util.AlertPlayer.urgent(this@SettingsActivity, "Slow down! Speed camera", "close:test:" + System.currentTimeMillis()) }
+        }
+        section.addView(test, at++)
+        val tolLabel = TextView(this, null, 0, R.style.SettingsLabel).apply { setPadding(dp(24), paddingTop, paddingRight, paddingBottom) }
+        fun showTol(m: Int) { tolLabel.text = "Counts as on my road within: $m m" }
+        val tol = slider(Prefs.ON_ROAD_RANGE.first, Prefs.ON_ROAD_RANGE.last, Prefs.onRoadToleranceM(this), 10,
+            "How far from your road a camera or police report can be and still count as on it, in metres", { "$it m" }) {
+            Prefs.setOnRoadToleranceM(this, it) }
+        tol.addOnChangeListener { _, value, _ -> showTol(value.toInt()) }
+        showTol(tol.value.toInt())
+        val onRoad = SwitchMaterial(this).apply {
+            text = "Voice only for alerts on my road"
+            bindLive(Prefs.voiceOnlyOnRoad(this@SettingsActivity)) { on ->
+                Prefs.setVoiceOnlyOnRoad(this@SettingsActivity, on); tol.isEnabled = on; tolLabel.alpha = if (on) 1f else 0.5f }
+        }
+        tol.isEnabled = onRoad.isChecked; tolLabel.alpha = if (onRoad.isChecked) 1f else 0.5f
+        section.addView(onRoad, at++)
+        info(onRoad, "A speed or red-light camera, or a Waze police report, that isn't on the road you're driving - down a " +
+            "cross street, on a parallel road - still shows: banner, map and the yellow rings. But it says nothing and gets " +
+            "no loud warning. If you turn into its road, it speaks then. Your road ahead comes from the map's streets (or, " +
+            "until they've loaded, a narrow strip along your heading). A red-light camera with no known direction counts " +
+            "whenever it's within the distance below of your road, as it may watch your lane at the intersection.")
+        section.addView(tolLabel, at++)
+        section.addView(tol, at++)
+        at = setupCenterAlert(section, at)
+        val schoolAlerts = SwitchMaterial(this).apply {
+            text = "School zone alerts"
+            bindLive(Prefs.schoolZoneAlerts(this@SettingsActivity)) { Prefs.setSchoolZoneAlerts(this@SettingsActivity, it) }
+        }
+        section.addView(schoolAlerts, at++)
+        info(schoolAlerts, "Warns as you approach or enter a NSW school zone while it's running: its hours (usually 8:00-9:30 am " +
+            "and 2:30-4:00 pm) on school days only - the built-in Transport for NSW term dates know the school holidays. " +
+            "Speeding into one gets the loud warning too. New term dates are fetched from Transport for NSW monthly; if they " +
+            "ever run out, zones count as running every weekday.")
+        val schoolMap = SwitchMaterial(this).apply {
+            text = "Show school zones on the map"
+            bindLive(Prefs.showSchoolZones(this@SettingsActivity)) { Prefs.setShowSchoolZones(this@SettingsActivity, it) }
+        }
+        section.addView(schoolMap, at++)
+        info(schoolMap, "Amber while running, faint with a dashed edge otherwise; zoom in to see them and their limit. Tap one " +
+            "for its times, whether it's running now and the term dates.")
+        val schoolStatus = TextView(this, null, 0, R.style.SettingsLabel).apply {
+            setPadding(dp(24), paddingTop, paddingRight, paddingBottom)
+            text = com.rfsentinel.app.limits.SchoolZones.status
+        }
+        section.addView(schoolStatus, at)
+        com.rfsentinel.app.limits.SchoolZones.start(this)
+        schoolStatus.postDelayed({ schoolStatus.text = com.rfsentinel.app.limits.SchoolZones.status }, 3_000)
+    }
+
+    /** Settings for the centre alert box ([com.rfsentinel.app.ui.CenterAlert]); returns the next index in [section]. */
+    private fun setupCenterAlert(section: android.view.ViewGroup, start: Int): Int {
+        var at = start
+        val ca = com.rfsentinel.app.ui.CenterAlert
+        val colors = com.rfsentinel.app.ui.CENTER_ALERT_COLORS
+        val secLabel = TextView(this, null, 0, R.style.SettingsLabel).apply { setPadding(dp(24), paddingTop, paddingRight, paddingBottom) }
+        fun showSec(s: Int) { secLabel.text = "Box shows for: $s s" }
+        val secs = slider(Prefs.CENTER_ALERT_S_RANGE.first, Prefs.CENTER_ALERT_S_RANGE.last, Prefs.centerAlertSeconds(this), 1,
+            "How long the centre alert box stays, in seconds", { "$it s" }) { Prefs.setCenterAlertSeconds(this, it) }
+        secs.addOnChangeListener { _, value, _ -> showSec(value.toInt()) }
+        showSec(secs.value.toInt())
+        val wLabel = TextView(this, null, 0, R.style.SettingsLabel).apply { setPadding(dp(24), paddingTop, paddingRight, paddingBottom) }
+        fun showW(p: Int) { wLabel.text = "Box width: $p% of the screen" }
+        val wSlider = slider(Prefs.CENTER_ALERT_W_RANGE.first, Prefs.CENTER_ALERT_W_RANGE.last, Prefs.centerAlertWidthPct(this), 2,
+            "Width of the centre alert box, in percent of the screen", { "$it%" }) { Prefs.setCenterAlertWidthPct(this, it) }
+        wSlider.addOnChangeListener { _, value, _ -> showW(value.toInt()) }
+        showW(wSlider.value.toInt())
+        val hLabel = TextView(this, null, 0, R.style.SettingsLabel).apply { setPadding(dp(24), paddingTop, paddingRight, paddingBottom) }
+        fun showH(p: Int) { hLabel.text = if (p < Prefs.CENTER_ALERT_H_RANGE.first) "Box height: fits the text" else "Box height: $p% of the screen" }
+        // 10 on the slider = "fits the text" (stored as 0).
+        val hSlider = slider(Prefs.CENTER_ALERT_H_RANGE.first - 5, Prefs.CENTER_ALERT_H_RANGE.last, Prefs.centerAlertHeightPct(this)
+            .let { if (it == 0) Prefs.CENTER_ALERT_H_RANGE.first - 5 else it }, 5,
+            "Height of the centre alert box, in percent of the screen; lowest fits the text",
+            { if (it < Prefs.CENTER_ALERT_H_RANGE.first) "Fit" else "$it%" }) { Prefs.setCenterAlertHeightPct(this, it) }
+        hSlider.addOnChangeListener { _, value, _ -> showH(value.toInt()) }
+        showH(hSlider.value.toInt())
+        // Seeing is easier than guessing: the box shows as the slider is let go.
+        val preview = object : com.google.android.material.slider.Slider.OnSliderTouchListener {
+            override fun onStartTrackingTouch(s: com.google.android.material.slider.Slider) {}
+            override fun onStopTrackingTouch(s: com.google.android.material.slider.Slider) {
+                ca.show(this@SettingsActivity, com.rfsentinel.app.ui.CenterAlert.Kind.CAMERA, "Speed camera ahead", "Limit 60 km/h") }
+        }
+        wSlider.addOnSliderTouchListener(preview); hSlider.addOnSliderTouchListener(preview)
+        val tLabel = TextView(this, null, 0, R.style.SettingsLabel).apply { setPadding(dp(24), paddingTop, paddingRight, paddingBottom) }
+        fun showT(p: Int) { tLabel.text = "Box text size: $p%" }
+        val tSlider = slider(Prefs.CENTER_ALERT_TEXT_RANGE.first, Prefs.CENTER_ALERT_TEXT_RANGE.last, Prefs.centerAlertTextPct(this), 10,
+            "Text size in the centre alert box, in percent of normal", { "$it%" }) { Prefs.setCenterAlertTextPct(this, it) }
+        tSlider.addOnChangeListener { _, value, _ -> showT(value.toInt()) }
+        showT(tSlider.value.toInt())
+        tSlider.addOnSliderTouchListener(preview)
+        val colorBtns = com.rfsentinel.app.ui.CenterAlert.Kind.entries.map { kind ->
+            android.widget.Button(this, null, 0, R.style.SettingsTextButton).apply {
+                fun showColor() {
+                    val c = Prefs.centerAlertColor(this@SettingsActivity, kind)
+                    val name = colors.firstOrNull { it.second == c }?.first ?: "Custom"
+                    text = "${kind.label}: $name"
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(c); setSize(dp(18), dp(18))
+                        setStroke(dp(1), 0x66FFFFFF) }, null, null, null)
+                    compoundDrawablePadding = dp(10)
+                }
+                showColor()
+                setOnClickListener {
+                    val cur = colors.indexOfFirst { it.second == Prefs.centerAlertColor(this@SettingsActivity, kind) }
+                    MaterialAlertDialogBuilder(this@SettingsActivity).setTitle(kind.label)
+                        .setSingleChoiceItems(colors.map { it.first }.toTypedArray(), cur) { d, i ->
+                            Prefs.setCenterAlertColor(this@SettingsActivity, kind, colors[i].second); showColor(); d.dismiss()
+                            ca.show(this@SettingsActivity, kind, "Colour: " + colors[i].first, kind.label)
+                        }
+                        .setNegativeButton(android.R.string.cancel, null).show()
+                }
+            }
+        }
+        val test = android.widget.Button(this, null, 0, R.style.SettingsTextButton).apply {
+            text = "Test centre box"
+            setOnClickListener { ca.show(this@SettingsActivity, com.rfsentinel.app.ui.CenterAlert.Kind.CAMERA, "Speed camera ahead", "Limit 60 km/h") }
+        }
+        val parts = listOf<View>(secLabel, secs, wLabel, wSlider, hLabel, hSlider, tLabel, tSlider) + colorBtns + test
+        fun enable(on: Boolean) { parts.forEach { it.isEnabled = on; it.alpha = if (on) 1f else 0.5f } }
+        val sw = SwitchMaterial(this).apply {
+            text = "Centre alert box"
+            bindLive(Prefs.centerAlert(this@SettingsActivity)) { on -> Prefs.setCenterAlert(this@SettingsActivity, on); enable(on) }
+        }
+        enable(sw.isChecked)
+        section.addView(sw, at++)
+        info(sw, "A big box in the middle of the screen for every alert - cameras, Waze reports, over the speed limit, " +
+            "school zones - on top of the notification, banner and voice. It shows only while this app is on screen. " +
+            "The distance counts down live (over the limit: your speed). The loud \"Slow down!\" warning flashes and edges " +
+            "the screen in red. Tap the box to close it early; the map underneath still works.")
+        parts.forEach { section.addView(it, at++) }
+        return at
     }
 
     private fun detectRow(sw: SwitchMaterial, info: String? = null, title: String? = null, fold: View? = null): View {
@@ -1226,6 +1470,32 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /** Puts an ⓘ at the end of [view]'s row, where it already sits. */
+    /** ESMER-TRAFFIC2 has no Bluetooth scanning ([Prefs.BLUETOOTH]): its settings are hidden, like the WiFi ones. */
+    private fun hideBluetooth() = hideAll(listOf(binding.bleSwitch, binding.scanModeLabel, binding.scanModeGroup, binding.bleEaseSwitch,
+        binding.blePassiveSwitch, binding.bleScreenOffAllSwitch, binding.usbBtText, binding.usbBtSwitch, binding.ouiSpyText,
+        binding.ouiSpyButton, binding.ouiSpyRelaySwitch, binding.ouiSpyEnginesButton, binding.ouiSpyPhoneBleSwitch))
+
+    private fun hideAll(views: List<View>) {
+        for (v in views) {
+            v.visibility = View.GONE
+            // Built here around it (an info icon, a unit): the row has no id of its own.
+            (v.parent as? android.view.ViewGroup)?.takeIf { it.id == View.NO_ID }?.visibility = View.GONE
+        }
+    }
+
+    /** ESMER-TRAFFIC2 has no WiFi features ([Prefs.WIFI]): their settings are hidden, with the info row each sits in. */
+    private fun hideWifi() {
+        val views = listOf(binding.wifiSwitch, binding.intervalLabel, binding.intervalInput, binding.wifiThrottleText,
+            binding.wifiThrottleButton, binding.voiceSsidSwitch, binding.usbWifiText, binding.wifiBandLabel, binding.wifiBandGroup,
+            binding.usbQuickClearSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch,
+            binding.linkWifiShareSwitch, binding.ignoredSsidsButton)
+        for (v in views) {
+            v.visibility = View.GONE
+            // Built here around it (an info icon, a unit): the row has no id of its own.
+            (v.parent as? android.view.ViewGroup)?.takeIf { it.id == View.NO_ID }?.visibility = View.GONE
+        }
+    }
+
     private fun info(view: View, text: String, title: String? = null) {
         val parent = view.parent as? android.view.ViewGroup ?: return
         val at = parent.indexOfChild(view)
@@ -2527,6 +2797,7 @@ class SettingsActivity : AppCompatActivity() {
             if (!on) com.rfsentinel.app.nav.SpeedLimits.Live.reset()
         }
         binding.mapTowersSwitch.bindLive(Prefs.showCellTowers(this)) { Prefs.setShowCellTowers(this, it) }
+        if (!Prefs.CELL_NETWORK) binding.mapTowersSwitch.visibility = View.GONE
         binding.mapCctvSwitch.isChecked = Prefs.showCctv(this)
         binding.mapCctvPrivateSwitch.isChecked = Prefs.cctvPrivate(this)
         binding.mapCctvPrivateSwitch.isEnabled = binding.mapCctvSwitch.isChecked
@@ -3290,6 +3561,7 @@ class SettingsActivity : AppCompatActivity() {
         updateWifiThrottleHint()
         addLiveWindowSliders()
         binding.bootSwitch.isChecked = Prefs.autoStartOnBoot(this)
+        binding.openStartSwitch.isChecked = Prefs.autoStartOnOpen(this)
         binding.carAutoSwitch.isChecked = Prefs.carAutoStart(this)
         binding.carAutoSwitch.setOnCheckedChangeListener { _, on ->
             if (on && Prefs.carDevices(this).isEmpty()) chooseCarDevices()
@@ -3315,6 +3587,9 @@ class SettingsActivity : AppCompatActivity() {
 
         // Categories
         for (c in Category.entries) {
+            if (c == Category.CELL_ANOMALY && !Prefs.CELL_NETWORK) continue
+            if (c == Category.RADIO && !Prefs.SDR) continue
+            if (c == Category.AIRCRAFT && !Prefs.AIRCRAFT) continue
             val (short, more) = splitTitle(c.title)
             val sw = SwitchMaterial(this).apply {
                 text = short
@@ -3357,6 +3632,7 @@ class SettingsActivity : AppCompatActivity() {
             else -> 0
         })
         binding.soundSwitch.isChecked = Prefs.soundEnabled(this)
+        setupAlertSoundStyle()
         binding.alertVolumeGroup.checkIndex(Prefs.alertVolume(this).ordinal)
         // Each choice plays the alert sound at that volume.
         binding.alertVolumeGroup.setOnCheckedChangeListener { g, _ ->
@@ -3518,13 +3794,14 @@ class SettingsActivity : AppCompatActivity() {
         binding.knownAlprSwitch.isChecked = Prefs.knownAlprAlerts(this)
         binding.cellChangeSwitch.isChecked = Prefs.cellChangeAlerts(this)
         binding.speedCameraSwitch.isChecked = Prefs.speedCameraAlerts(this)
+        setupOverSpeed()
         binding.autoCamerasSwitch.isChecked = Prefs.autoCameras(this)
         setupMapSection()
         setupNavSection()
         setupDeviceUnits()
-        setupRadioSection()
+        if (Prefs.SDR) setupRadioSection()
         setupLiveExport()
-        setupWigleAccount()
+        if (Prefs.WIFI) setupWigleAccount()
         addDetails()
         setupRecenterDelay()
         binding.hideTrustedSwitch.isChecked = Prefs.hideWhitelisted(this)
@@ -3734,6 +4011,7 @@ class SettingsActivity : AppCompatActivity() {
         val intervalSec = binding.intervalInput.text.toString().toLongOrNull() ?: 30L
         Prefs.setScanIntervalMs(this, intervalSec.coerceAtLeast(5) * 1000L)
         Prefs.setAutoStartOnBoot(this, binding.bootSwitch.isChecked)
+        Prefs.setAutoStartOnOpen(this, binding.openStartSwitch.isChecked)
         Prefs.setCarAutoStart(this, binding.carAutoSwitch.isChecked)
         Prefs.setCarAutoRecord(this, binding.carRecordSwitch.isChecked)
         Prefs.setCarMusic(this, binding.carMusicSwitch.isChecked)

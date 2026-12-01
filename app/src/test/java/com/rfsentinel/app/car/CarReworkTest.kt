@@ -212,16 +212,18 @@ class CarReworkTest {
         assertEquals(3, c.size)
         assertTrue(c[1].title.toString().endsWith("serving"))
         assertTrue(CellsScreen.summary()!!.contains("1 neighbour"))
-        // With cells known and no camera ahead, home lists them too.
-        assertTrue(rows(HomeScreen(car).onGetTemplate()).any { it.title.toString() == "Cell towers" })
+        // With cells known and no camera ahead, home lists them too - unless the cell network features are off.
+        assertEquals(Prefs.CELL_NETWORK, rows(HomeScreen(car).onGetTemplate()).any { it.title.toString() == "Cell towers" })
         CellTowerStore.forget(car)
 
         val hw = rows(HardwareScreen(car).onGetTemplate()).map { it.title.toString() }
-        assertEquals(listOf("Phone radios", "ESP32 on USB", "OUI-SPY over Bluetooth", "USB WiFi adapter"), hw)
+        assertEquals(listOf("Phone radios", "ESP32 on USB") + (if (Prefs.BLUETOOTH) listOf("OUI-SPY over Bluetooth") else emptyList()) +
+            (if (Prefs.WIFI) listOf("USB WiFi adapter") else emptyList()), hw)
 
         val more = rows(MoreScreen(car).onGetTemplate())
         assertTrue(more.size <= CarUi.listLimit(car))
         assertEquals("Snooze alerts 30 min", more[0].title.toString())
+        assertEquals(Prefs.CELL_NETWORK, more.any { it.title.toString() == "Cell towers" })
     }
 
     @Test

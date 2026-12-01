@@ -584,6 +584,14 @@ class MapFragment : Fragment() {
 
     // ---- Scale and credit ----------------------------------------------------------------------------
 
+    /**
+     * Only when it changes: TextView.setMaxWidth always asks for a new layout pass, and this runs from the status
+     * banner's layout listener - setting it every time re-laid the whole screen out on every frame (60 a second).
+     */
+    private fun setCreditMaxWidth(b: ActivityMapBinding, px: Int) {
+        if (b.osmCredit.maxWidth != px) b.osmCredit.maxWidth = px
+    }
+
     private fun placeScaleBar() {
         val b = _binding ?: return
         val gap = (8 * resources.displayMetrics.density).toInt()
@@ -599,7 +607,7 @@ class MapFragment : Fragment() {
             // Mapbox: its logo and info button at the very top, the credit line beside them, the scale under them.
             val rowH = (brandH * d).toInt()
             engine?.placeBranding(y, false)
-            if (b.root.width > 0) b.osmCredit.maxWidth = (b.root.width - 84 * d - brandW * d).toInt().coerceAtLeast((100 * d).toInt())
+            if (b.root.width > 0) setCreditMaxWidth(b, (b.root.width - 84 * d - brandW * d).toInt().coerceAtLeast((100 * d).toInt()))
             b.osmCredit.translationX = brandW * d - b.osmCredit.left
             b.osmCredit.translationY = (y + (rowH - b.osmCredit.height) / 2).toFloat()
             b.scaleBar.translationY = (y + maxOf(rowH, b.osmCredit.height) + gap / 2).toFloat()
@@ -607,7 +615,7 @@ class MapFragment : Fragment() {
             return
         }
         b.scaleBar.translationY = y.toFloat()
-        if (b.root.width > 0) b.osmCredit.maxWidth = (b.root.width - 84 * d).toInt().coerceAtLeast((140 * d).toInt())
+        if (b.root.width > 0) setCreditMaxWidth(b, (b.root.width - 84 * d).toInt().coerceAtLeast((140 * d).toInt()))
         val scaleH = if (b.scaleBar.visibility == View.GONE) 0 else b.scaleBar.height
         b.osmCredit.translationY = (y + scaleH).toFloat()
         b.osmCredit.translationX = if (atEnd && b.osmCredit.width > 0) (b.root.width - b.osmCredit.width - b.osmCredit.left - gap).toFloat() else 0f
@@ -930,11 +938,8 @@ class MapFragment : Fragment() {
             if (g.visibility != View.GONE) { g.visibility = View.GONE; fitSideButtonsSoon() }
             return
         }
-        val limit = when {
-            Navigator.active -> Navigator.speedLimitKmh()
-            Prefs.mapSpeedLimitLive(act) -> com.rfsentinel.app.nav.SpeedLimits.Live.now(fix!!.latitude, fix.longitude)
-            else -> null
-        }
+        // NSW's built-in speed zones first (offline, school zones included), then the route / route server.
+        val limit = runCatching { com.rfsentinel.app.limits.RoadLimits.current(act, fix!!)?.kmh }.getOrNull()
         val wasShown = g.visibility == View.VISIBLE
         g.set(fix!!.speed * 3.6f, limit, com.rfsentinel.app.nav.NavFormat.miles(act), rf?.isDark ?: darkTiles())
         if (!wasShown) fitSideButtonsSoon()
@@ -1107,6 +1112,31 @@ class MapFragment : Fragment() {
      * little after the last one goes.
      */
     private var listening = false
+
+    /** Waves around upcoming alerts ([com.rfsentinel.app.alpr.UpcomingAlerts]): about 30 frames a second while there are any. */
+    private val ripples = android.os.Handler(android.os.Looper.getMainLooper())
+    private var rippleVersion = -1
+    private var rippleDrawnAt = 0L
+    private var schoolDrawnAt = 0L
+    private val rippleFrame = object : Runnable {
+        override fun run() {
+            val spots = com.rfsentinel.app.alpr.UpcomingAlerts.current()
+            val version = com.rfsentinel.app.alpr.UpcomingAlerts.version
+            val now = android.os.SystemClock.uptimeMillis()
+            rf?.let { r ->
+                r.safe("ripples") {
+                    // Again every second too: a new map style (night, day) starts with no data.
+                    if (version != rippleVersion || now - rippleDrawnAt > 1_000) {
+                        r.drawRipples(spots); rippleVersion = version; rippleDrawnAt = now
+                    }
+                    if (spots.isNotEmpty()) r.animateRipples(now)
+                    // School zones start and stop on the clock.
+                    if (now - schoolDrawnAt > 30_000) { schoolDrawnAt = now; r.drawSchoolZones() }
+                }
+            }
+            if (alive) ripples.postDelayed(this, if (spots.isNotEmpty()) 33L else 500L)
+        }
+    }
     private val mapGpsListener: (Location) -> Unit = { fix -> rf?.safe("fix") { onFix(fix) } ?: onFix(fix) }
 
     private fun startGps() {
@@ -1295,6 +1325,8 @@ class MapFragment : Fragment() {
         pickUpShared()
         applyMarker() // back from Settings > Map: a new marker shows at once
         startGps()
+        if (tripId == null) { ripples.removeCallbacks(rippleFrame); ripples.post(rippleFrame) }
+        com.rfsentinel.app.limits.SchoolZones.start(act) // drawn once loaded (the next redraw)
         // Precise GPS while the map is on screen, so devices land where they were heard.
         if (tripId == null) ScanForegroundService.mapShown(act)
         com.rfsentinel.app.alpr.CctvStore.onChanged = { activity?.runOnUiThread { if (alive) rf?.safe("static") { rf?.maybeRedrawStatic(force = true); renderLive() } } }
@@ -1321,6 +1353,7 @@ class MapFragment : Fragment() {
         saveView()
         shareView()
         stopGps()
+        ripples.removeCallbacks(rippleFrame)
         if (tripId == null) ScanForegroundService.mapHidden(act)
         engine?.onPause()
         super.onPause()
@@ -1459,7 +1492,8 @@ class MapFragment : Fragment() {
             Navigator.active && !showRec -> null // the guidance banner is the status
             // In the small pane the place card needs the room: the scan status is on the main screen above it anyway.
             embedded && nav?.cardShown == true && !showRec -> null
-            !ScanForegroundService.isRunning -> "Not scanning - start scanning, then Record trace to save your route"
+            !ScanForegroundService.isRunning -> if (!Prefs.BLUETOOTH && !Prefs.WIFI) "Not running - tap Start for camera and speed warnings"
+                else "Not scanning - start scanning, then Record trace to save your route"
             showRec -> {
                 val mins = (System.currentTimeMillis() - TripRecorder.startedAt) / 60000
                 String.format(
@@ -1467,6 +1501,8 @@ class MapFragment : Fragment() {
                     mins / 60, mins % 60, com.rfsentinel.app.util.Units.trip(TripRecorder.distanceM), devicesLabel(TripRecorder.deviceCount()), TripRecorder.flaggedCount()
                 )
             }
+            // ESMER-TRAFFIC2 places no devices: no scanning line on the map.
+            !Prefs.BLUETOOTH && !Prefs.WIFI -> null
             positioned == 0 -> "Scanning · waiting for GPS to place devices"
             // On the main screen the device count is already in the status line above the map.
             embedded -> null

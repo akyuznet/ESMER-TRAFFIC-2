@@ -166,6 +166,8 @@ class ScanForegroundService : Service() {
         private const val DETAILS_KEEP = 10_000
         private const val DRONE_OVERHEAD_REPEAT_MS = 5 * 60_000L
         private const val KNOWN_ALPR_REPEAT_MS = 30 * 60_000L
+        /** A camera waits this long for the map's roads along your way before the plain heading test decides. */
+        private const val CAMERA_ROAD_HOLD_MS = 5_000L
         private const val CELL_CHECK_MS = 15_000L
         private const val CELL_REPEAT_MS = 30 * 60_000L
         private const val PLACING_MAX_AGE_MS = 30_000L
@@ -368,13 +370,54 @@ class ScanForegroundService : Service() {
         if (it.hasAccuracy()) { gpsAt = System.currentTimeMillis(); gpsAccuracyM = it.accuracy }
         com.rfsentinel.app.ui.MapGps.offer(it)
         TripRecorder.onLocation(it)
+        if (!it.hasAccuracy() || it.accuracy <= 50f) com.rfsentinel.app.alpr.UpcomingAlerts.onFix(it.latitude, it.longitude)
+        com.rfsentinel.app.ui.CenterAlert.onFix(it)
         checkKnownAlpr(it)
+        checkSchoolZone(it)
+        val closeNow = Prefs.closeWarning(this) && com.rfsentinel.app.alpr.UpcomingAlerts.anyClose()
+        if (closeNow != closeAhead) { closeAhead = closeNow; updateLocationUpdates() } // a fix every second near one
+        checkCloseWarning(it)
+        checkOverSpeed(it)
         cellMonitor?.onLocation(it)
     }
 
     /** Known plate cameras: distance at the previous fix, and when each last alerted. */
     private val alprLastDistance = HashMap<String, Double>()
     private val alprLastAlert = HashMap<String, Long>()
+    /** Cameras that warned quietly because they were off your road; said once you're on it. */
+    private val alprQuiet = HashSet<String>()
+    /** When each camera started waiting for the map's roads (see [CAMERA_ROAD_HOLD_MS]). */
+    private val alprHeld = HashMap<String, Long>()
+    /** Your road ahead from the map's roads, for the camera warnings ([Prefs.voiceOnlyOnRoad]). */
+    private val camRoad = com.rfsentinel.app.online.AheadOnRoad()
+
+    /**
+     * Whether [cam], [d] metres away, is on the road you're on, ahead: true / false from the map's roads, null
+     * while they can't tell (not loaded yet, no heading). A red-light camera whose direction isn't known counts
+     * when it is within the tolerance of your road at all - at your own intersection it may watch your lane.
+     */
+    private fun cameraOnMyWay(loc: Location, cam: com.rfsentinel.app.alpr.KnownCamera, d: Double, path: com.rfsentinel.app.online.RoadMatch.Path?): Boolean? {
+        val tol = Prefs.onRoadToleranceM(this).toDouble()
+        if (d <= tol) return true // right here
+        if (path == null) return null
+        if (cam.type == com.rfsentinel.app.alpr.KnownCamera.Kind.RED_LIGHT &&
+            com.rfsentinel.app.alpr.CameraDirections.of(this, cam) == null) {
+            val (off, ahead) = com.rfsentinel.app.online.RoadMatch.offset(path, cam.lat, cam.lon) ?: return null
+            if (ahead && off <= tol) return true
+        }
+        return when (com.rfsentinel.app.online.RoadMatch.check(path, cam.lat, cam.lon, tol).first) {
+            com.rfsentinel.app.online.RoadMatch.Verdict.ON_MY_ROAD -> true
+            com.rfsentinel.app.online.RoadMatch.Verdict.OTHER_ROAD, com.rfsentinel.app.online.RoadMatch.Verdict.BEHIND -> false
+            else -> null
+        }
+    }
+
+    /** Without the map's roads: inside a strip along your heading (the tolerance wide, widening with distance). Null without a heading. */
+    private fun cameraInCorridor(loc: Location, cam: com.rfsentinel.app.alpr.KnownCamera, d: Double): Boolean? {
+        val h = camRoad.headingOf(loc) ?: return null
+        val w = com.rfsentinel.app.online.WazePolice.where(loc.latitude, loc.longitude, h, cam.lat, cam.lon)
+        return w.maybeOnMyWay(Prefs.onRoadToleranceM(this).toDouble())
+    }
 
     /** When Bluetooth went off during an extended scan; 0 when it didn't. */
     private var btDroppedAt = 0L
@@ -401,6 +444,8 @@ class ScanForegroundService : Service() {
         super.onCreate()
         NotificationHelper.createChannels(this)
         OuiWatchlist.load(this)
+        // School zones: loaded, and new term dates fetched from Transport for NSW when a month old.
+        com.rfsentinel.app.limits.SchoolZones.start(this)
         serviceScope.launch {
             val today = java.util.Calendar.getInstance().apply {
                 set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
@@ -499,11 +544,11 @@ class ScanForegroundService : Service() {
             if (nanRemoteId == null) nanRemoteId = NanRemoteId(this) { a -> pipeline.post { processPhone(a) } }.also { it.start() }
         } else { nanRemoteId?.stop(); nanRemoteId = null }
         // ESP32 boards on USB (OUI-Spy / GhostESP / Marauder): their reports join the same pipeline.
-        com.rfsentinel.app.esp.EspBoards.start(this) { list -> pipeline.post { list.forEach(::processEsp) } }
+        if (Prefs.EXTERNAL_HARDWARE) com.rfsentinel.app.esp.EspBoards.start(this) { list -> pipeline.post { list.forEach(::processEsp) } }
         // A USB WiFi adapter in monitor mode (e.g. AWUS036ACS): access points and client devices.
-        com.rfsentinel.app.usb.UsbWifi.start(this) { list -> pipeline.post { list.forEach(::processUsbWifi) } }
+        if (Prefs.WIFI) com.rfsentinel.app.usb.UsbWifi.start(this) { list -> pipeline.post { list.forEach(::processUsbWifi) } }
         // A USB Bluetooth adapter (dongle or combo adapter), next to the phone's own Bluetooth (Settings › External hardware).
-        com.rfsentinel.app.usb.UsbBluetooth.start(this) { list -> pipeline.post { list.forEach(::processUsbBt) } }
+        if (Prefs.BLUETOOTH) com.rfsentinel.app.usb.UsbBluetooth.start(this) { list -> pipeline.post { list.forEach(::processUsbBt) } }
         com.rfsentinel.app.usb.DeauthWatch.onAttack = { a -> pipeline.post { onDeauth(a) } }
         com.rfsentinel.app.usb.KarmaWatch.onAttack = { a -> pipeline.post { onKarma(a) } }
         // What the SDR does (Settings > RTL-SDR radio): any mix, in turns.
@@ -551,7 +596,7 @@ class ScanForegroundService : Service() {
         com.rfsentinel.app.sdr.SdrRadio.onAircraft = { planes, unlocated ->
             if (onlineWatch.localAircraft(planes, unlocated)) com.rfsentinel.app.sdr.SdrRadio.activity(com.rfsentinel.app.sdr.SdrRadio.Mode.ADSB)
         }
-        if (sdrModes.isNotEmpty() || radioOn) {
+        if (Prefs.SDR && (sdrModes.isNotEmpty() || radioOn)) {
             // Settings > RTL-SDR radio: bands, excluded ranges, watched frequencies, sensitivity (re-read on every refresh).
             com.rfsentinel.app.sdr.SdrRadio.config = com.rfsentinel.app.sdr.RadioSettings.config(this)
             com.rfsentinel.app.sdr.FreqNames.load(this)
@@ -752,7 +797,7 @@ class ScanForegroundService : Service() {
     }
 
     /** Wi-Fi Aware needs location, and the nearby-WiFi permission from Android 13. */
-    private fun nearbyWifiAllowed() = hasFineLocation() && (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+    private fun nearbyWifiAllowed() = Prefs.WIFI && hasFineLocation() && (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(this, android.Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED)
 
     private fun stopWifiPolling() {
@@ -768,13 +813,14 @@ class ScanForegroundService : Service() {
      */
     @SuppressLint("MissingPermission") // checked by hasFineLocation()
     fun updateLocationUpdates() {
-        val locating = Prefs.pinpointFlagged(this) && System.currentTimeMillis() < locatingUntil
+        // A fix a second while flagged devices are pinpointed, or near a camera the close warning watches.
+        val locating = (Prefs.pinpointFlagged(this) && System.currentTimeMillis() < locatingUntil) || closeAhead
         val wanted = hasFineLocation() &&
-            (Prefs.gpsTaggingEnabled(this) || Prefs.followerAlerts(this) || TripRecorder.isRecording || knownAlprActive() ||
+            (Prefs.gpsTaggingEnabled(this) || Prefs.followerAlerts(this) || TripRecorder.isRecording || knownAlprActive() || Prefs.overSpeedAlerts(this) ||
                 mapVisible || onlineActive() || locating)
         // Frequent fixes while recording a trace or watching for known cameras
         // (at highway speed a 20 s interval could skip right past one).
-        val fast = TripRecorder.isRecording || knownAlprActive() || mapVisible || locating
+        val fast = TripRecorder.isRecording || knownAlprActive() || Prefs.overSpeedAlerts(this) || mapVisible || locating
         val mode = when { locating -> 2; fast -> 1; else -> 0 }
         val lm = getSystemService(LOCATION_SERVICE) as LocationManager
         if (locationListening && (!wanted || mode != locationMode)) {
@@ -888,6 +934,8 @@ class ScanForegroundService : Service() {
      */
     private fun process(a: Advert, reportedRemoteId: RemoteId.Info? = null, broadcast: DeviceRegistry.GeoSample? = null,
                         via: String? = null, peerAt: Location? = null, toMesh: Boolean = via == null, quiet: Boolean = false) {
+        if (!Prefs.WIFI && a.isWifi) return // ESMER-TRAFFIC2: nothing WiFi (an ESP32 board's or a linked phone's sightings)
+        if (!Prefs.BLUETOOTH && !a.isWifi) return // ...and nothing Bluetooth
         val now = a.timestamp
         val mac = a.mac
         if (OuiWatchlist.version != watchlistVersion) recheckWatchlist(now)
@@ -1020,6 +1068,7 @@ class ScanForegroundService : Service() {
 
     /** One ESP32 report: becomes a normal observation, with the board's own matches added. */
     private fun processUsbWifi(m: com.rfsentinel.app.usb.MonitorSighting) {
+        if (!Prefs.WIFI) return
         val now = System.currentTimeMillis()
         val mac = com.rfsentinel.app.util.MacUtil.normalize(m.mac)
         com.rfsentinel.app.esp.HeardBy.usb.mark(mac, now)
@@ -1503,11 +1552,14 @@ class ScanForegroundService : Service() {
             off = off, voiceKey = voiceKey)
     }
 
-    private fun knownAlprActive() = (Prefs.knownAlprAlerts(this) || Prefs.speedCameraAlerts(this)) &&
-        Prefs.mappedCameras(this) && AlprStore.cameras.isNotEmpty()
+    // Speed and red-light cameras follow only their own switch (Known cameras > Warn before speed / red-light cameras):
+    // the Mapped cameras switch, which defaults to the plate-reader detection category, is for plate readers alone.
+    private fun knownAlprActive() = AlprStore.cameras.isNotEmpty() &&
+        ((Prefs.mappedCameras(this) && Prefs.knownAlprAlerts(this)) || Prefs.speedCameraAlerts(this))
 
     private fun wantsAlert(kind: com.rfsentinel.app.alpr.KnownCamera.Kind) =
-        if (kind == com.rfsentinel.app.alpr.KnownCamera.Kind.ALPR) Prefs.knownAlprAlerts(this) else Prefs.speedCameraAlerts(this)
+        if (kind == com.rfsentinel.app.alpr.KnownCamera.Kind.ALPR) Prefs.mappedCameras(this) && Prefs.knownAlprAlerts(this)
+        else Prefs.speedCameraAlerts(this)
 
     /**
      * Warns once (per camera, per 30 minutes) when you're approaching a plate
@@ -1516,6 +1568,97 @@ class ScanForegroundService : Service() {
      * Runs on the main thread with each location fix; the lookup is a cheap
      * bounding-box filter.
      */
+    private val overSpeed = com.rfsentinel.app.limits.OverSpeed()
+    @Volatile private var limitsReady = false
+
+    /**
+     * Warns when you stay more than the set margin over the posted limit (Settings > Known cameras): NSW's built-in
+     * speed zones and school zones, else the route's or the route server's limit. See [com.rfsentinel.app.limits.OverSpeed].
+     */
+    private fun gpsQuality(loc: Location) =
+        loc.provider != LocationManager.NETWORK_PROVIDER && (!loc.hasAccuracy() || loc.accuracy <= 50f)
+
+    /** The posted limit here (built-in NSW zones and school zones, else the route's); the zones load on first use. */
+    private fun roadLimit(loc: Location): com.rfsentinel.app.limits.RoadLimits.Limit? {
+        if (!limitsReady) {
+            limitsReady = true
+            serviceScope.launch(Dispatchers.IO) { runCatching { com.rfsentinel.app.limits.RoadLimits.prepare(this@ScanForegroundService) } }
+        }
+        return runCatching { com.rfsentinel.app.limits.RoadLimits.current(this, loc) }.getOrNull()
+    }
+
+    private val closeWarning = com.rfsentinel.app.limits.CloseWarning()
+    /** A spot the close warning watches is ahead: the GPS gives a fix every second meanwhile. */
+    private var closeAhead = false
+
+    /**
+     * The loud second warning (Settings > Known cameras): still over the limit ~5 s before a speed or red-light
+     * camera or a Waze police report that already warned. See [com.rfsentinel.app.limits.CloseWarning].
+     */
+    private fun checkCloseWarning(loc: Location) {
+        if (!Prefs.closeWarning(this) || !loc.hasSpeed() || !gpsQuality(loc)) return
+        val spots = com.rfsentinel.app.alpr.UpcomingAlerts.current()
+        if (spots.none { it.close != null }) return
+        val now = System.currentTimeMillis()
+        val road = roadLimit(loc)
+        val (spot, limit) = closeWarning.check(spots, loc.latitude, loc.longitude, loc.speed, road?.kmh,
+            Prefs.overSpeedDeltaKmh(this), now) ?: return
+        val what = spot.close!!.what
+        val kmh = (loc.speed * 3.6f).toInt()
+        val d = com.rfsentinel.app.limits.LimitGeo.distanceMetres(loc.latitude, loc.longitude, spot.lat, spot.lon)
+        android.util.Log.i("CloseWarning", "$kmh km/h, limit $limit, ${d.toInt()} m before $what (${spot.key})")
+        overSpeed.heldOff(now, limit)
+        val hit = Hit(Category.ALPR, "Slow down! $what ahead", 95,
+            "$kmh km/h where the limit is $limit km/h, ~${com.rfsentinel.app.util.Units.distance(d)} before the ${what.lowercase()}.",
+            "Built-in camera list, OpenStreetMap or Waze; limit from the camera, the NSW speed zones or the route")
+        NotificationHelper.sendMapAlert(this, "close:" + spot.key, hit, lat = spot.lat, lon = spot.lon)
+        com.rfsentinel.app.ui.CenterAlert.show(this, com.rfsentinel.app.ui.CenterAlert.Kind.URGENT, "Slow down!", "$what ahead · limit $limit km/h", spot.lat, spot.lon)
+        AlertPlayer.urgent(this, "Slow down! $what", "close:" + spot.key)
+    }
+
+    private val schoolWatch = com.rfsentinel.app.limits.SchoolZoneWatch()
+
+    /** A running NSW school zone you're in or about to drive into (Settings > Known cameras > School zone alerts). */
+    private fun checkSchoolZone(loc: Location) {
+        if (!Prefs.schoolZoneAlerts(this) || !gpsQuality(loc)) return
+        if (!limitsReady) roadLimit(loc) // loads the zones
+        if (!com.rfsentinel.app.limits.SchoolZones.loaded) return
+        val speed = if (loc.hasSpeed()) loc.speed else 0f
+        val bearing = if (loc.hasBearing() && speed >= 2f) loc.bearing.toDouble() else null
+        val time = java.time.LocalDateTime.now()
+        val e = schoolWatch.check(loc.latitude, loc.longitude, bearing, speed, time, System.currentTimeMillis()) ?: return
+        val z = e.zone
+        val sz = com.rfsentinel.app.limits.SchoolZones
+        val title = (if (e.inside) "School zone" else "School zone ahead") + " · " + z.limitKmh + " km/h"
+        val hit = Hit(Category.ALPR, title, 80, sz.now(z, time) + ". " + sz.hours(z) + " on school days.",
+            "Transport for NSW school zones (CC BY 4.0)")
+        NotificationHelper.sendMapAlert(this, "school:" + z.id, hit, lat = e.lat, lon = e.lon)
+        com.rfsentinel.app.ui.CenterAlert.show(this, com.rfsentinel.app.ui.CenterAlert.Kind.SCHOOL, title, sz.now(z, time), if (e.inside) null else e.lat, if (e.inside) null else e.lon)
+        // Ahead: it waves on the map, and speeding into it gets the loud close warning.
+        if (!e.inside) com.rfsentinel.app.alpr.UpcomingAlerts.add("school:" + z.id, e.lat, e.lon,
+            close = com.rfsentinel.app.alpr.UpcomingAlerts.Close("School zone", z.limitKmh))
+        android.util.Log.i("SchoolZone", title)
+        AlertPlayer.play(this, com.rfsentinel.app.detect.Tier.STRONG, (if (e.inside) "School zone, " else "School zone ahead, ") + z.limitKmh)
+    }
+
+    private fun checkOverSpeed(loc: Location) {
+        // GPS-quality fixes only: raw GPS, or fused location (how most phones deliver it) when accurate. A network
+        // (WiFi / cell) fix's speed is a guess.
+        if (!Prefs.overSpeedAlerts(this) || !loc.hasSpeed() || !gpsQuality(loc)) { overSpeed.reset(); return }
+        val limit = roadLimit(loc)
+        val kmh = loc.speed * 3.6f
+        if (!overSpeed.shouldAlert(kmh, limit?.kmh ?: 0, Prefs.overSpeedDeltaKmh(this), System.currentTimeMillis(),
+                Prefs.overSpeedMinKmh(this))) return
+        val phrase = com.rfsentinel.app.limits.RoadLimits.phrase(limit!!)
+        android.util.Log.i("OverSpeed", "${kmh.toInt()} km/h in a ${limit.kmh} zone: $phrase")
+        val hit = Hit(Category.ALPR, "Over the speed limit", 80,
+            "${kmh.toInt()} km/h in a ${limit.kmh} km/h ${if (limit.school) "school zone" else "zone"}.",
+            "Built-in NSW speed zones (Transport for NSW), school zones, or the route's limit")
+        NotificationHelper.sendMapAlert(this, "overspeed", hit, lat = loc.latitude, lon = loc.longitude)
+        com.rfsentinel.app.ui.CenterAlert.show(this, com.rfsentinel.app.ui.CenterAlert.Kind.OVERSPEED, "Over the speed limit", null, limitKmh = limit.kmh)
+        AlertPlayer.play(this, com.rfsentinel.app.detect.Tier.STRONG, phrase)
+    }
+
     private fun checkKnownAlpr(loc: Location) {
         if (!knownAlprActive()) return
         val now = System.currentTimeMillis()
@@ -1531,23 +1674,59 @@ class ScanForegroundService : Service() {
             }
         val nearIds = near.map { it.first.osmId }.toSet()
         alprLastDistance.keys.retainAll(nearIds)
+        alprQuiet.retainAll(nearIds)
+        alprHeld.keys.retainAll(nearIds)
+        // Your road ahead, worked out only while a camera is near (the map's roads, as for Waze).
+        val voiceOnRoad = Prefs.voiceOnlyOnRoad(this)
+        val path by lazy { runCatching { camRoad.pathFor(this, loc, radius) }.getOrNull() }
         alprLastAlert.entries.removeAll { now - it.value >= KNOWN_ALPR_REPEAT_MS } // a long drive passes many cameras
         for ((cam, d) in near) {
             val prev = alprLastDistance.put(cam.osmId, d)
             // Only once a second fix shows you getting closer: a camera you just passed
             // (or one near where the scan started) mustn't warn.
             val approaching = prev != null && d < prev - 3
+            val key = "alpr:" + cam.osmId
+            val close = when (cam.type) {
+                com.rfsentinel.app.alpr.KnownCamera.Kind.SPEED -> com.rfsentinel.app.alpr.UpcomingAlerts.Close("Speed camera", cam.maxspeed)
+                com.rfsentinel.app.alpr.KnownCamera.Kind.RED_LIGHT -> com.rfsentinel.app.alpr.UpcomingAlerts.Close("Red light camera", cam.maxspeed)
+                else -> null
+            }
+            // Warned quietly while it was off your road: speaks once you're on its road (you turned into it).
+            if (cam.osmId in alprQuiet) {
+                if (approaching && (cameraOnMyWay(loc, cam, d, path) ?: cameraInCorridor(loc, cam, d)) == true) {
+                    alprQuiet.remove(cam.osmId)
+                    com.rfsentinel.app.alpr.UpcomingAlerts.setClose(key, close)
+                    com.rfsentinel.app.ui.CenterAlert.show(this, com.rfsentinel.app.ui.CenterAlert.Kind.CAMERA, "${cam.label} ahead", cam.maxspeed?.let { "Limit $it km/h" }, cam.lat, cam.lon)
+                    AlertPlayer.play(this, com.rfsentinel.app.detect.Tier.STRONG, com.rfsentinel.app.util.Spoken.camera(this, cam), off = alertsOff(Category.ALPR))
+                    break
+                }
+                continue
+            }
             if (!approaching || now - (alprLastAlert[cam.osmId] ?: 0L) < KNOWN_ALPR_REPEAT_MS) continue
+            // Off your road (a cross street, a parallel road): shown and waving, but not said.
+            val onWay = if (!voiceOnRoad) true else cameraOnMyWay(loc, cam, d, path)
+            if (onWay == null) {
+                // The map's roads along your way haven't arrived: wait a few seconds for them before deciding.
+                if (now - alprHeld.getOrPut(cam.osmId) { now } < CAMERA_ROAD_HOLD_MS) continue
+            }
+            val quiet = onWay == false || (onWay == null && cameraInCorridor(loc, cam, d) == false)
             alprLastAlert[cam.osmId] = now
             val alpr = cam.type == com.rfsentinel.app.alpr.KnownCamera.Kind.ALPR
             val hit = Hit(
                 Category.ALPR, if (alpr) "Known plate camera ahead" else "${cam.label} ahead", 80,
-                "${cam.label}, ~${com.rfsentinel.app.util.Units.distance(d)} away" + (cam.operator?.let { ", operated by $it" } ?: "") +
-                    ". Mapped in OpenStreetMap" + (if (alpr) " - it may not broadcast any signal." else "."),
-                "OpenStreetMap (" + (if (alpr) "surveillance:type=ALPR" else "highway=speed_camera / enforcement") + "), ODbL"
+                "${cam.label}, ~${com.rfsentinel.app.util.Units.distance(d)} away" + (if (quiet) " (not on your road: not said aloud)" else "") +
+                    (cam.operator?.let { ", operated by $it" } ?: "") +
+                    (if (com.rfsentinel.app.alpr.BundledCameras.isBundled(cam)) ". From the built-in camera list."
+                        else ". Mapped in OpenStreetMap" + (if (alpr) " - it may not broadcast any signal." else ".")),
+                if (com.rfsentinel.app.alpr.BundledCameras.isBundled(cam)) com.rfsentinel.app.alpr.BundledCameras.source(cam)
+                    else "OpenStreetMap (" + (if (alpr) "surveillance:type=ALPR" else "highway=speed_camera / enforcement") + "), ODbL"
             )
             val off = alertsOff(hit.category)
             NotificationHelper.sendMapAlert(this, "alpr:" + cam.osmId, hit, lat = cam.lat, lon = cam.lon, banner = AlertKind.BANNER !in off)
+            if (AlertKind.BANNER !in off) com.rfsentinel.app.ui.CenterAlert.show(this, com.rfsentinel.app.ui.CenterAlert.Kind.CAMERA, if (alpr) "Plate camera ahead" else "${cam.label} ahead",
+                if (quiet) "Not on your road" else cam.maxspeed?.let { "Limit $it km/h" }, cam.lat, cam.lon)
+            com.rfsentinel.app.alpr.UpcomingAlerts.add(key, cam.lat, cam.lon, close = if (quiet) null else close)
+            if (quiet) { alprQuiet += cam.osmId; continue }
             AlertPlayer.play(this, hit.tier, com.rfsentinel.app.util.Spoken.camera(this, cam), off = off)
             break // one warning per fix is enough
         }
@@ -2374,6 +2553,16 @@ class ScanForegroundService : Service() {
             val off = alertsOff(hit.category)
             NotificationHelper.sendMapAlert(this, alert.key, hit, lat = alert.lat, lon = alert.lon, online = alert.key,
                 banner = AlertKind.BANNER !in off)
+            // A Waze report ahead waves on the map until you pass it (aircraft move: no).
+            if (hit.category != Category.AIRCRAFT) com.rfsentinel.app.alpr.UpcomingAlerts.add(alert.key, alert.lat, alert.lon)
+            if (alert.key.startsWith("waze:") && AlertKind.BANNER !in off) {
+                val type = com.rfsentinel.app.online.WazePolice.Type.ofHit(hit)
+                val what = hit.label.substringBefore(" reported on Waze")
+                val sub = hit.label.substringAfter(" reported on Waze", "").trim().removePrefix("(").removeSuffix(")").trim()
+                com.rfsentinel.app.ui.CenterAlert.show(this, if (type == com.rfsentinel.app.online.WazePolice.Type.POLICE) com.rfsentinel.app.ui.CenterAlert.Kind.POLICE else com.rfsentinel.app.ui.CenterAlert.Kind.WAZE,
+                    "$what ahead", listOfNotNull(sub.ifBlank { null }, if (alert.offRoad) "Not on your road" else null).joinToString(" · ").ifBlank { null },
+                    alert.lat, alert.lon)
+            }
             if (alert.level == com.rfsentinel.app.online.WazePolice.Level.LOUD) {
                 AlertPlayer.play(this, hit.tier, alert.spoken ?: com.rfsentinel.app.util.Spoken.shortWord(hit), off = off)
             }
@@ -2606,6 +2795,7 @@ class ScanForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        com.rfsentinel.app.alpr.UpcomingAlerts.clear()
         // Take the final history first, while the extra info its saved pages show (USB probes...) is still here.
         val history = runCatching { takeHistory(final = true) }.onFailure { Log.w(TAG, "History take failed", it) }.getOrNull()
         com.rfsentinel.app.ui.LiveRead.reset()

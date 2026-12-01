@@ -45,8 +45,22 @@ object AlprStore {
     private val listType = object : TypeToken<List<KnownCamera>>() {}.type
     private val areaListType = object : TypeToken<List<CameraArea>>() {}.type
 
+    /**
+     * The downloaded cameras plus the built-in ones ([BundledCameras]) the download doesn't already have.
+     * Only the downloaded part ([saved]) is written to the cache file.
+     */
     @Volatile var cameras: List<KnownCamera> = emptyList()
         private set
+    /** The downloaded cameras, as saved in [FILE]. */
+    @Volatile private var saved: List<KnownCamera> = emptyList()
+    /** The cameras built into the app (ESMERTRAFFIC's list), read with the cache. */
+    @Volatile private var bundled: List<KnownCamera> = emptyList()
+
+    /** Replaces the downloaded cameras and what the app shows: them plus the built-in ones they don't have. */
+    private fun publish(list: List<KnownCamera>) {
+        saved = list
+        cameras = if (bundled.isEmpty()) list else list + BundledCameras.notIn(list, bundled)
+    }
     /** Areas already downloaded, so the map doesn't fetch them again. */
     @Volatile var areas: List<CameraArea> = emptyList()
         private set
@@ -75,7 +89,8 @@ object AlprStore {
             if (loaded) return
             val start = android.os.SystemClock.elapsedRealtime()
             // Streamed from the file: the US + Canada plate readers are megabytes, too big to read into one string first.
-            cameras = runCatching { readJson<List<KnownCamera>>(file(context), listType) }.getOrNull().orEmpty()
+            bundled = BundledCameras.read(context)
+            publish(runCatching { readJson<List<KnownCamera>>(file(context), listType) }.getOrNull().orEmpty())
             areas = runCatching { readJson<List<CameraArea>>(areasFile(context), areaListType) }.getOrNull().orEmpty()
             loaded = true
             android.util.Log.i("AlprStore", "Loaded ${cameras.size} cameras in ${android.os.SystemClock.elapsedRealtime() - start} ms")
@@ -204,9 +219,9 @@ object AlprStore {
             val found = KnownCameras.parse(json)
             synchronized(this@AlprStore) {
                 val inBox = { c: KnownCamera -> c.lat in south..north && c.lon in west..east }
-                val merged = cameras.filterNot(inBox) + found
+                val merged = saved.filterNot(inBox) + found
                 CctvStore.withTmp(file(context)) { it.writeText(gson.toJson(merged)) }
-                cameras = merged
+                publish(merged)
                 val now = System.currentTimeMillis()
                 val area = CameraArea(south, west, north, east, now)
                 // Long-stale areas only cost space (their cameras stay cached for offline warnings).
@@ -318,9 +333,9 @@ object AlprStore {
     fun mergePlateReaders(context: Context, boxes: List<DoubleArray>, found: List<KnownCamera>) {
         synchronized(this) {
             load(context)
-            val merged = mergeCameras(cameras, boxes, found)
+            val merged = mergeCameras(saved, boxes, found)
             CctvStore.withTmp(file(context)) { it.writeText(gson.toJson(merged)) }
-            cameras = merged
+            publish(merged)
         }
     }
 
@@ -351,7 +366,7 @@ object AlprStore {
 
     /** Tests only: set the cache without files or network. */
     @androidx.annotation.VisibleForTesting
-    fun setForTest(list: List<KnownCamera>) { cameras = list; loaded = true }
+    fun setForTest(list: List<KnownCamera>) { bundled = emptyList(); saved = list; cameras = list; loaded = true }
 
     // Synchronized with the merges, so a save that was mid-write can't bring cameras back.
     @Synchronized
@@ -359,7 +374,9 @@ object AlprStore {
         file(context).delete()
         areasFile(context).delete()
         com.rfsentinel.app.util.Prefs.setDeflockUpdated(context, 0L)
-        cameras = emptyList()
+        // The built-in cameras stay: they aren't part of the downloaded cache.
+        saved = emptyList()
+        cameras = bundled
         areas = emptyList()
         loaded = true
     }

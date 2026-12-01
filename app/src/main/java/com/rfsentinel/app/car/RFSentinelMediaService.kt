@@ -209,8 +209,8 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             if (com.rfsentinel.app.nav.Navigator.active) playable(ACTION_NAV_MUTE, if (Prefs.navVoice(this)) "Mute spoken directions" else "Turn spoken directions back on",
                 if (Prefs.navVoice(this)) "Detection alerts keep sounding" else "Directions are muted; detection alerts still sound",
                 dot(if (Prefs.navVoice(this)) CarUi.CLEAR_COLOR else CarUi.WEAK_COLOR)) else null,
-            CellsScreen.summary()?.let { playable(INFO_CELLS, "Cell towers", it, dot(0xFF7B1FA2.toInt())) },
-            playable(INFO_HARDWARE, "Hardware", hardwareSummary(), dot(0xFF0B5C63.toInt()))
+            CellsScreen.summary()?.takeIf { Prefs.CELL_NETWORK }?.let { playable(INFO_CELLS, "Cell towers", it, dot(0xFF7B1FA2.toInt())) },
+            if (Prefs.EXTERNAL_HARDWARE) playable(INFO_HARDWARE, "Hardware", hardwareSummary(), dot(0xFF0B5C63.toInt())) else null
         )
     }
 

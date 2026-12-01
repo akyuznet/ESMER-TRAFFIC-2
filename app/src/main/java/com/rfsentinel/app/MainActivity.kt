@@ -211,6 +211,8 @@ class MainActivity : AppCompatActivity() {
         // The app closed while the map was starting last time: switch it to OpenGL, or leave it off the main screen (and say so).
         val mapRecovery = com.rfsentinel.app.ui.MapSafety.recover(this)
         panes = com.rfsentinel.app.ui.MainPanes(this, binding)
+        // ESMER-TRAFFIC2: the map alone - unless the map safety took it off after crashes (then the list, as before).
+        if (Prefs.MAP_ONLY && panes.mapShown && panes.panes != setOf("map")) panes.setPanes(setOf("map"))
         if (mapRecovery != com.rfsentinel.app.ui.MapSafety.Recovery.NONE) binding.root.post { if (!isFinishing && !isDestroyed) com.rfsentinel.app.ui.MapSafetyUi.tell(this, mapRecovery) }
 
         binding.startStopButton.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ -> if (r - l != or - ol) fitStartButton() }
@@ -218,6 +220,7 @@ class MainActivity : AppCompatActivity() {
             it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             if (ScanForegroundService.isRunning) stopScanning() else requestPermissionsAndStart()
         }
+        if (!railMode) startButtonInTitleBar()
         com.rfsentinel.app.ui.ChipStyle.accent(this).let { (accent, onAccent) ->
             binding.emptyStartButton.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
             binding.emptyStartButton.setTextColor(onAccent)
@@ -234,17 +237,31 @@ class MainActivity : AppCompatActivity() {
             applyViewMode()
             render()
         }
+        // ESMER-TRAFFIC2: no Tools button (what was left in it - satellites, aircraft, voice history - isn't needed).
+        binding.toolsButton.visibility = View.GONE
+        if (!Prefs.RADAR_VIEW) binding.viewRadarButton.visibility = View.GONE // the radar view, between list and map
+        if (Prefs.MAP_ONLY) {
+            // Always the map: no list / map buttons (their row goes too, unless it's the side rail Start / Stop sits in),
+            // and no All / Flagged filter chips.
+            binding.viewToggle.visibility = View.GONE
+            if (!railMode) binding.controlRow.visibility = View.GONE
+            (binding.filterChips.parent as? View)?.visibility = View.GONE
+        }
         binding.toolsButton.setOnClickListener { v ->
             androidx.appcompat.widget.PopupMenu(this, v).apply {
-                menu.add(0, 1, 0, "Cell towers")
-                menu.add(0, 2, 1, "WiFi channels")
-                menu.add(0, 3, 2, "WiFi spectrum")
+                if (Prefs.CELL_NETWORK) menu.add(0, 1, 0, "Cell towers")
+                if (Prefs.WIFI) {
+                    menu.add(0, 2, 1, "WiFi channels")
+                    menu.add(0, 3, 2, "WiFi spectrum")
+                }
                 menu.add(0, 4, 3, "Satellites")
-                menu.add(0, 5, 4, "Antenna check")
+                if (Prefs.WIFI || Prefs.BLUETOOTH) menu.add(0, 5, 4, "Antenna check") // for a USB WiFi / Bluetooth adapter
                 menu.add(0, 6, 5, "Aircraft")
-                menu.add(0, 7, 6, "Radio waterfall")
-                menu.add(0, 8, 7, "P25 talkgroups")
-                menu.add(0, 9, 8, "Pager messages")
+                if (Prefs.SDR) {
+                    menu.add(0, 7, 6, "Radio waterfall")
+                    menu.add(0, 8, 7, "P25 talkgroups")
+                    menu.add(0, 9, 8, "Pager messages")
+                }
                 menu.add(0, 10, 9, "Voice history")
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
@@ -326,6 +343,9 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch { Favorites.load(this@MainActivity); com.rfsentinel.app.data.DeviceNames.load(this@MainActivity) }
         // Only on a real fresh start - a theme change recreates this screen too.
         if (savedInstanceState == null && !Prefs.onboardingDone(this)) showOnboarding()
+        // Settings > Auto-start > When the app opens. Only on a fresh open (not a rotation or theme change), so a scan
+        // stopped by hand stays stopped while the app is open.
+        if (savedInstanceState == null) maybeStartOnOpen()
 
         if (savedInstanceState == null) com.rfsentinel.app.util.CrashLog.offerAfterCrash(this)
     }
@@ -362,8 +382,9 @@ class MainActivity : AppCompatActivity() {
     private fun applyThemeHeader() {
         val theme = com.rfsentinel.app.ui.ThemeManager.current(this)
         com.rfsentinel.app.ui.ThemeManager.appTitle(this)?.let { title = it }
-        val header = com.rfsentinel.app.ui.ThemeManager.headerStyle(this)
-        val ownBanner = theme == com.rfsentinel.app.ui.ThemeManager.AppTheme.CUSTOM && com.rfsentinel.app.ui.ThemeManager.hasBanner(this)
+        // ESMER-TRAFFIC2: no app name on the home screen, so no themed header drawing one (the theme's colours stay).
+        val header = if (Prefs.MAP_ONLY) null else com.rfsentinel.app.ui.ThemeManager.headerStyle(this)
+        val ownBanner = !Prefs.MAP_ONLY && theme == com.rfsentinel.app.ui.ThemeManager.AppTheme.CUSTOM && com.rfsentinel.app.ui.ThemeManager.hasBanner(this)
         // A custom theme can have just a banner and no animated header.
         binding.themedHeader.visibility = if (header != null || ownBanner) View.VISIBLE else View.GONE
         binding.themeHeader.visibility = if (header != null) View.VISIBLE else View.GONE
@@ -634,22 +655,10 @@ class MainActivity : AppCompatActivity() {
      * The GPS dot goes in the title bar, small, right of the app's name, so it takes no row of its own. A styled
      * header hides that title: then it's returned, for the status. In the side rail's small toolbar, only the GPS.
      */
-    private fun gpsInTitleBar(line: CharSequence?): CharSequence? {
-        val bar = supportActionBar
-        val titled = bar != null && bar.displayOptions and androidx.appcompat.app.ActionBar.DISPLAY_SHOW_TITLE != 0
-        if (bar != null) {
-            bar.subtitle = null
-            // [title] stays the app's name: only the bar's copy gets the GPS after it.
-            val shown: CharSequence = if (railMode && line == null) "" else if (titled && line != null) android.text.SpannableStringBuilder(
-                if (railMode) "" else "$title   ").also {
-                val start = it.length
-                it.append(line)
-                it.setSpan(android.text.style.RelativeSizeSpan(0.65f), start, it.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            } else title
-            // Every refresh, like the subtitle was: the dot's colour can change while the text stays the same.
-            bar.title = shown
-        }
-        return if (titled) null else line
+    private fun gpsInTitleBar(@Suppress("UNUSED_PARAMETER") line: CharSequence?): CharSequence? {
+        // ESMER-TRAFFIC2: neither the app's name nor the GPS status on the home screen - an empty title bar.
+        supportActionBar?.apply { subtitle = null; title = "" }
+        return null
     }
 
     /**
@@ -662,6 +671,33 @@ class MainActivity : AppCompatActivity() {
     private var startPadEnd = 0
     private var startMinWidth = 0
     private var startIconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_START
+
+    /**
+     * ESMER-TRAFFIC2: Start / Stop sits small at the start of the title bar, where the app's name was, and the
+     * list / radar / map buttons get the row it shared with them.
+     */
+    private fun startButtonInTitleBar() {
+        val bar = supportActionBar ?: return
+        val b = binding.startStopButton
+        val d = resources.displayMetrics.density
+        (b.parent as? android.view.ViewGroup)?.removeView(b)
+        val h = (36 * d).toInt()
+        b.minHeight = h; b.minimumHeight = h
+        b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+        b.iconSize = (18 * d).toInt()
+        b.iconPadding = (6 * d).toInt()
+        b.setPaddingRelative((10 * d).toInt(), 0, (12 * d).toInt(), 0)
+        startIconPadding = -1 // fitStartButton takes the new size as the button's own
+        bar.setDisplayShowCustomEnabled(true)
+        bar.setCustomView(b, androidx.appcompat.app.ActionBar.LayoutParams((104 * d).toInt(), h,
+            android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL))
+        // The view buttons fill their row now.
+        binding.viewToggle.layoutParams = (binding.viewToggle.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+            width = 0; weight = 1f
+        }
+        for (v in listOf(binding.viewListButton, binding.viewRadarButton, binding.viewMapButton))
+            v.layoutParams = (v.layoutParams as android.widget.LinearLayout.LayoutParams).apply { width = 0; weight = 1f }
+    }
 
     private fun fitStartButton() {
         val b = binding.startStopButton
@@ -978,7 +1014,7 @@ class MainActivity : AppCompatActivity() {
                         sections.filter { it.header != alerts }.flatMap { sec -> block(sec.header.orEmpty(), sec.header.orEmpty(), sec.items.map { toRow(it, now, threshold) }) } +
                         block("x:aircraft", "Aircraft", airQuiet) + block("x:talkgroups", "Talkgroups", tgOld) +
                         block("x:radio", "Radio transmissions", radioOld) +
-                        block("x:waze", "Waze reports", quiet) + block("x:cells", "Cell towers", cells)
+                        block("x:waze", "Waze reports", quiet) + (if (Prefs.CELL_NETWORK) block("x:cells", "Cell towers", cells) else emptyList())
                 )
             }
             shownCells = cells.size + waze.size + radio.size + talkgroups.size + air.size
@@ -1549,7 +1585,8 @@ class MainActivity : AppCompatActivity() {
             showBannerClose(true)
             return
         }
-        if (flagged.isEmpty() && allClearClosed) {
+        // ESMER-TRAFFIC2 scans for no devices: never an "All clear" bar (a Waze report or other warning above still shows).
+        if (flagged.isEmpty() && (allClearClosed || (!Prefs.BLUETOOTH && !Prefs.WIFI))) {
             banner.visibility = View.GONE
             showBannerClose(false)
             return
@@ -1598,6 +1635,13 @@ class MainActivity : AppCompatActivity() {
         "Near" -> 0
         "Nearby" -> 1
         else -> 2
+    }
+
+    /** Starts scanning if the app was set to on opening; asks only for the permissions scanning can't run without. */
+    private fun maybeStartOnOpen() {
+        if (!Prefs.autoStartOnOpen(this) || !Prefs.onboardingDone(this) || demoMode || ScanForegroundService.isRunning) return
+        val missing = Permissions.required().filterNot { Permissions.granted(this, it) }
+        if (missing.isEmpty()) startScanning() else permissionLauncher.launch(missing.toTypedArray())
     }
 
     private fun requestPermissionsAndStart() {
@@ -1737,6 +1781,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.menu_main, menu)
+        if (!Prefs.WIFI) menu.findItem(R.id.action_probes)?.isVisible = false // requested WiFi networks
         com.rfsentinel.app.ui.DeviceOrder.addMenu(menu, this)
         (menu.findItem(R.id.action_search)?.actionView as? SearchView)?.apply {
             queryHint = "Name, address, vendor, type..."

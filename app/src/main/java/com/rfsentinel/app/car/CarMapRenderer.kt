@@ -53,6 +53,9 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
     private var cameras = FolderOverlay()
     private var me = FolderOverlay()
     private var towers = FolderOverlay()
+    /** NSW school zones, amber while running ([com.rfsentinel.app.limits.SchoolZones]). */
+    private var schools = FolderOverlay()
+    private var schoolsKey: Any? = null
     /** Icons are built once per map, not on every redraw (keyed by colour and size). */
     private val dotIcons = HashMap<Long, android.graphics.drawable.Drawable>()
     private var cameraIcons: Map<KnownCamera.Kind, BitmapDrawable> = emptyMap()
@@ -72,6 +75,17 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
         private set
     var onFollowingChanged: (() -> Unit)? = null
 
+    /** Waves around upcoming alerts, under the camera icons; redrawn ~20 times a second while there are any. */
+    private var ripples: RippleOverlay? = null
+    private val rippleTick = object : Runnable {
+        override fun run() {
+            val m = map ?: return
+            val any = com.rfsentinel.app.alpr.UpcomingAlerts.current().isNotEmpty()
+            if (any || ripples?.drewLast == true) m.invalidate()
+            main.postDelayed(this, if (any) 50L else 500L)
+        }
+    }
+
     private val tick = object : Runnable {
         override fun run() {
             redraw()
@@ -89,8 +103,8 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
             )
             val p = Presentation(carContext, vd.display)
-            devices = FolderOverlay(); cameras = FolderOverlay(); me = FolderOverlay(); towers = FolderOverlay()
-            dotIcons.clear(); devicesKey = null; camerasKey = null; towersKey = null
+            devices = FolderOverlay(); cameras = FolderOverlay(); me = FolderOverlay(); towers = FolderOverlay(); schools = FolderOverlay()
+            dotIcons.clear(); devicesKey = null; camerasKey = null; towersKey = null; schoolsKey = null
             val m = MapView(p.context).apply {
                 setTileSource(TileSourceFactory.MAPNIK)
                 setMultiTouchControls(false) // touch comes from the car via onScroll/onScale
@@ -98,7 +112,9 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
                 minZoomLevel = 4.0
                 maxZoomLevel = 19.0
                 controller.setZoom(16.0)
+                overlays.add(schools)
                 overlays.add(towers)
+                overlays.add(RippleOverlay(context.resources.displayMetrics.density * 1.6f).also { ripples = it })
                 overlays.add(cameras)
                 overlays.add(devices)
                 overlays.add(me)
@@ -116,6 +132,7 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
             display = vd; presentation = p; map = m
             applyDayNight()
             main.post(tick)
+            main.post(rippleTick)
         } catch (e: Exception) {
             Log.w("CarMap", "Couldn't start the car map", e)
             release()
@@ -231,6 +248,8 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
             }
         }
 
+        drawSchools(m)
+
         if (m.zoomLevelDouble >= 9.0) {
             val box = m.boundingBox.increaseByScale(1.4f)
             val inBox = AlprStore.cameras.asSequence()
@@ -259,6 +278,31 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
             cameras.items.clear()
         }
         m.invalidate()
+    }
+
+    /** The school zones in view (zoomed in), rebuilt when they or their running state change. */
+    private fun drawSchools(m: MapView) {
+        val sz = com.rfsentinel.app.limits.SchoolZones
+        val show = Prefs.showSchoolZones(carContext) && sz.loaded && m.zoomLevelDouble >= 13.0
+        val box = m.boundingBox.increaseByScale(1.4f)
+        val now = java.time.LocalDateTime.now()
+        val zones = if (show) sz.inBox(box.latSouth, box.lonWest, box.latNorth, box.lonEast).take(400) else emptyList()
+        val key = zones.map { it.id to it.runningAt(now) }
+        if (key == schoolsKey) return
+        schoolsKey = key
+        schools.items.clear()
+        val dp = m.context.resources.displayMetrics.density
+        for (z in zones) {
+            val active = z.runningAt(now)
+            schools.add(org.osmdroid.views.overlay.Polygon(m).apply {
+                points = z.lats.indices.map { GeoPoint(z.lats[it], z.lons[it]) }
+                fillPaint.color = if (active) 0x61FFC400 else 0x24FFE082
+                outlinePaint.color = if (active) 0xFFFF6F00.toInt() else 0xB3FFB300.toInt()
+                outlinePaint.strokeWidth = (if (active) 3f else 1.5f) * dp
+                setOnClickListener { _, _, _ -> false }
+                infoWindow = null
+            })
+        }
     }
 
     private fun marker(map: MapView, lat: Double, lon: Double, drawable: Drawable?): Marker = Marker(map).apply {
@@ -300,6 +344,8 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
 
     fun release() {
         main.removeCallbacks(tick)
+        main.removeCallbacks(rippleTick)
+        ripples = null
         runCatching { map?.onPause(); map?.onDetach() }
         runCatching { presentation?.dismiss() }
         runCatching { display?.release() }

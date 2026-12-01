@@ -94,6 +94,8 @@ class RFSentinelApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // A fresh install starts with ESMER-TRAFFIC2's own set-up (before anything reads Settings).
+        com.rfsentinel.app.util.DefaultSettings.apply(this)
         com.rfsentinel.app.util.HwLog.init(this)
         com.rfsentinel.app.service.SdrTrack.init(this)
         com.rfsentinel.app.util.HwLogs.sdr.onLine = { com.rfsentinel.app.service.SdrTrack.add(it) }
@@ -103,6 +105,7 @@ class RFSentinelApp : Application() {
         com.rfsentinel.app.ui.DeviceFilter.excludeAirTags = com.rfsentinel.app.util.Prefs.excludeAirTags(this)
         com.rfsentinel.app.ui.ThemeManager.install(this)
         com.rfsentinel.app.ui.ScreenAwake.install(this)
+        com.rfsentinel.app.ui.CenterAlert.install(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: android.app.Activity) { visibleActivities++ }
             override fun onActivityStopped(a: android.app.Activity) { visibleActivities = (visibleActivities - 1).coerceAtLeast(0) }

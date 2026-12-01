@@ -79,8 +79,25 @@ object Beeper {
 
     fun toneDurationMs(tones: List<Tone>) = tones.sumOf { it.ms + it.gapMs }
 
-    /** 16-bit mono PCM for a tone list, phase-continuous through each glide (pure; unit-tested). */
-    fun tonePcm(tones: List<Tone>): ShortArray {
+    /**
+     * The close warning ([com.rfsentinel.app.limits.CloseWarning]): a fast hi-lo siren in three bursts, brighter
+     * (with odd harmonics) and louder than any other alert, so it can't be mistaken for one.
+     */
+    val urgentAlarm: List<Tone> = List(3) { burst ->
+        List(3) { i -> listOf(Tone(110, 1500.0, gapMs = 8), Tone(110, 1000.0, gapMs = if (i == 2 && burst < 2) 140 else 8)) }.flatten()
+    }.flatten()
+
+    private val BRIGHT_PEAK = kotlin.math.tanh(2.5)
+
+    /** Plays [urgentAlarm] at full level, made louder still by [boostMb] millibels where the phone allows it. */
+    fun playUrgent(attributes: AudioAttributes, boostMb: Int = 900): Int =
+        playPcm(attributes, tonePcm(urgentAlarm, level = 0.98, bright = true), toneDurationMs(urgentAlarm), boostMb)
+
+    /**
+     * 16-bit mono PCM for a tone list, phase-continuous through each glide (pure; unit-tested). [bright] adds odd
+     * harmonics (a harder, more piercing tone).
+     */
+    fun tonePcm(tones: List<Tone>, level: Double = 0.8, bright: Boolean = false): ShortArray {
         val out = ShortArray(toneDurationMs(tones) * RATE / 1000)
         var pos = 0
         val fade = FADE_MS * RATE / 1000
@@ -91,12 +108,84 @@ object Beeper {
                 val f = t.fromHz + (t.toHz - t.fromHz) * i / n
                 phase += 2 * PI * f / RATE
                 val env = min(1.0, min(i, n - 1 - i).toDouble() / fade)
-                if (pos + i < out.size) out[pos + i] = (sin(phase) * env * 0.8 * Short.MAX_VALUE).toInt().toShort()
+                // Bright: a soft-clipped, nearly square wave - full peak, far more energy (loudness) than a sine.
+                val v = if (bright) kotlin.math.tanh(2.5 * sin(phase)) / BRIGHT_PEAK else sin(phase)
+                if (pos + i < out.size) out[pos + i] = (v * env * level * Short.MAX_VALUE).toInt().toShort()
             }
             pos += n + t.gapMs * RATE / 1000
         }
         return out
     }
+
+    // ---- Calm alert sounds (Settings > Alert sound style) ----
+
+    const val STYLE_CLASSIC = 0
+    const val STYLE_NONE = 6
+    val STYLE_NAMES = arrayOf(
+        "Classic (beeps, or the radar-detector effect)", "Soft chime", "Gentle bell", "Warm two-tone",
+        "Marimba", "Soft ping", "No sound (voice and vibration only)"
+    )
+    const val STYLE_COUNT = 7
+
+    /**
+     * One struck note, like a chime or a mallet: starts at [atMs], lasts [ms], fading away with time constant
+     * [decayMs]. [overtones]: (frequency ratio, level) partials that give it a bell or wood colour.
+     */
+    data class Note(val atMs: Int, val hz: Double, val ms: Int, val decayMs: Double, val overtones: List<Pair<Double, Double>> = emptyList())
+
+    /** The notes of a calm style, the same for every alert strength: softer and lower than the beeps, no sharp attack. */
+    fun calmNotes(style: Int): List<Note> = when (style) {
+        // E6 then C6, like a doorbell chime.
+        1 -> listOf(Note(0, 1318.5, 750, 280.0, listOf(2.0 to 0.2)), Note(230, 1046.5, 950, 340.0, listOf(2.0 to 0.2)))
+        // One bell stroke with its inharmonic partials.
+        2 -> listOf(Note(0, 880.0, 1500, 480.0, listOf(2.76 to 0.25, 5.4 to 0.08)))
+        // Two low, soft, almost-sustained tones rising a third.
+        3 -> listOf(Note(0, 440.0, 380, 1200.0), Note(430, 554.4, 520, 1200.0))
+        // C-E-G on a wooden bar.
+        4 -> listOf(Note(0, 523.3, 380, 110.0, listOf(4.0 to 0.15)), Note(140, 659.3, 380, 110.0, listOf(4.0 to 0.15)),
+            Note(280, 784.0, 550, 150.0, listOf(4.0 to 0.15)))
+        // One short, quiet ping.
+        5 -> listOf(Note(0, 1568.0, 520, 150.0, listOf(2.0 to 0.1)))
+        else -> emptyList()
+    }
+
+    private fun calmOnce(style: Int) = calmNotes(style).maxOfOrNull { it.atMs + it.ms } ?: 0
+
+    /** How long a calm style plays; a following alert plays it twice. */
+    fun calmDurationMs(style: Int, following: Boolean = false): Int {
+        val once = calmOnce(style)
+        return if (following && once > 0) once * 2 + 150 else once
+    }
+
+    /** 16-bit mono PCM for a calm style (pure; unit-tested): soft 8 ms attack, exponential fade, 25 ms release. */
+    fun calmPcm(style: Int, following: Boolean = false): ShortArray {
+        val once = calmOnce(style)
+        val notes = calmNotes(style).let { n -> if (following && once > 0) n + n.map { it.copy(atMs = it.atMs + once + 150) } else n }
+        val mix = DoubleArray(calmDurationMs(style, following) * RATE / 1000)
+        val attack = 8 * RATE / 1000
+        val release = 25 * RATE / 1000
+        for (note in notes) {
+            val start = note.atMs * RATE / 1000
+            val n = note.ms * RATE / 1000
+            val norm = 1.0 + note.overtones.sumOf { it.second }
+            for (i in 0 until n) {
+                if (start + i >= mix.size) break
+                val t = i.toDouble() / RATE
+                var v = sin(2 * PI * note.hz * t)
+                for ((ratio, level) in note.overtones) v += level * sin(2 * PI * note.hz * ratio * t) * kotlin.math.exp(-t * 1000 / (note.decayMs / 2))
+                val env = min(1.0, i.toDouble() / attack) * min(1.0, (n - 1 - i).toDouble() / release) * kotlin.math.exp(-t * 1000 / note.decayMs)
+                mix[start + i] += v / norm * env
+            }
+        }
+        val peak = mix.maxOfOrNull { kotlin.math.abs(it) }?.coerceAtLeast(1.0) ?: 1.0
+        return ShortArray(mix.size) { (mix[it] / peak * CALM_LEVEL * Short.MAX_VALUE).toInt().toShort() }
+    }
+
+    /** Calm sounds peak lower than the beeps' 0.8. */
+    private const val CALM_LEVEL = 0.6
+
+    fun playCalm(attributes: AudioAttributes, style: Int, following: Boolean = false): Int =
+        playPcm(attributes, calmPcm(style, following), calmDurationMs(style, following))
 
     fun playTones(attributes: AudioAttributes, tones: List<Tone>): Int =
         playPcm(attributes, tonePcm(tones), toneDurationMs(tones))
@@ -122,7 +211,7 @@ object Beeper {
     fun play(attributes: AudioAttributes, pattern: List<Pair<Int, Int>>): Int =
         playPcm(attributes, pcm(pattern), durationMs(pattern))
 
-    private fun playPcm(attributes: AudioAttributes, data: ShortArray, ms: Int): Int {
+    private fun playPcm(attributes: AudioAttributes, data: ShortArray, ms: Int, boostMb: Int = 0): Int {
         return try {
             val track = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
@@ -137,8 +226,11 @@ object Beeper {
                 .setBufferSizeInBytes(data.size * 2)
                 .build()
             track.write(data, 0, data.size)
+            val louder = if (boostMb > 0) runCatching {
+                android.media.audiofx.LoudnessEnhancer(track.audioSessionId).apply { setTargetGain(boostMb); enabled = true }
+            }.getOrNull() else null
             track.play()
-            Handler(Looper.getMainLooper()).postDelayed({ runCatching { track.release() } }, ms + 300L)
+            Handler(Looper.getMainLooper()).postDelayed({ runCatching { louder?.release() }; runCatching { track.release() } }, ms + 300L)
             ms
         } catch (e: Exception) {
             0

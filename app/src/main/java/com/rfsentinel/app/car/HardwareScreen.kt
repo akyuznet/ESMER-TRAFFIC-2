@@ -25,21 +25,22 @@ class HardwareScreen(carContext: CarContext) : LiveScreen(carContext, periodMs =
             !running -> "Not scanning"
             watchdog != null && now - watchdog.first < 30 * 60_000L ->
                 "Working · ${watchdog.second} scan restarted ${CarUi.ageText(now - watchdog.first)} (it had stalled)"
-            else -> "Working · Bluetooth and WiFi"
+            !Prefs.BLUETOOTH && !Prefs.WIFI -> "Not used: Bluetooth and WiFi scanning are off"
+            else -> if (Prefs.WIFI) "Working · Bluetooth and WiFi" else "Working · Bluetooth"
         }
         val board = Prefs.ouiSpyBoard(carContext)
-        return listOf(
+        return listOfNotNull(
             Triple("Phone radios", phone, R.drawable.ic_tile_scan),
             Triple("ESP32 on USB", EspBoards.status.ifBlank {
                 if (running) "None connected - OUI-Spy, GhostESP or Marauder on an OTG cable" else "Connects while scanning"
             }, R.drawable.ic_car_usb),
-            Triple("OUI-SPY over Bluetooth",
+            if (!Prefs.BLUETOOTH) null else Triple("OUI-SPY over Bluetooth",
                 if (board == null) "Not paired (pair it in Settings on the phone)"
                 else "$board · " + OuiSpyBle.status.ifBlank { "connects while scanning" }, R.drawable.ic_car_usb),
-            Triple("USB WiFi adapter", UsbWifi.status.ifBlank {
+            if (!Prefs.WIFI) null else Triple("USB WiFi adapter", UsbWifi.status.ifBlank {
                 if (running) "None connected (RTL8811AU / 8821AU or RTL8812BU / 8822BU)" else "Connects while scanning"
             }, R.drawable.ic_car_usb)
-        ) + listOfNotNull(com.rfsentinel.app.usb.UsbBluetooth.status.takeIf { it.isNotBlank() }?.let {
+        ) + listOfNotNull(com.rfsentinel.app.usb.UsbBluetooth.status.takeIf { Prefs.BLUETOOTH && it.isNotBlank() }?.let {
             Triple("USB Bluetooth adapter", it, R.drawable.ic_car_usb)
         })
     }

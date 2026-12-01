@@ -25,7 +25,7 @@ class MoreScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 5_0
         val voice = Prefs.carVoice(carContext)
         val short = Prefs.shortVoice(carContext)
         val noAirTags = Prefs.excludeAirTags(carContext)
-        val rows = listOf(
+        val rows = listOfNotNull(
             row(if (snoozed) "Resume alert sound" else "Snooze alerts $mins min",
                 if (snoozed) CarUi.silencedText(carContext) else "No alert sound or voice for $mins minutes",
                 icon = R.drawable.ic_car_snooze) {
@@ -55,9 +55,9 @@ class MoreScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 5_0
                 com.rfsentinel.app.util.AlertPlayer.testVoice(carContext, !short)
                 invalidate()
             },
-            row("Cell towers", CellsScreen.summary() ?: "Serving cell, neighbours and fake-cell checks",
+            if (!Prefs.CELL_NETWORK) null else row("Cell towers", CellsScreen.summary() ?: "Serving cell, neighbours and fake-cell checks",
                 icon = R.drawable.ic_car_tower, browsable = true) { screenManager.push(CellsScreen(carContext)) },
-            row("Hardware", "ESP32, Marauder, OUI-SPY, USB WiFi adapter",
+            if (!Prefs.EXTERNAL_HARDWARE) null else row("Hardware", if (Prefs.WIFI) "ESP32, Marauder, OUI-SPY, USB WiFi adapter" else if (Prefs.BLUETOOTH) "ESP32, OUI-SPY, USB Bluetooth adapter" else "ESP32 boards on USB",
                 icon = R.drawable.ic_car_usb, browsable = true) { screenManager.push(HardwareScreen(carContext)) },
             row("AirTags count as trackers: ${if (noAirTags) "No" else "Yes"}",
                 if (noAirTags) "Apple Find My tags are left out - tap to include" else "Tap to leave Apple Find My tags out",

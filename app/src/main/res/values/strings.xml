@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">RF Sentinel</string>
+    <string name="app_name">ESMER-TRAFFIC2</string>
     <string name="tile_label">RF Sentinel</string>
     <string name="tile_scanning">Scanning</string>
     <string name="tile_idle">Idle</string>

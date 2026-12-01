@@ -152,7 +152,8 @@ class IdentifyMoreTest {
         assertEquals(listOf(buds), all.filter { DeviceFilter.AUDIO.matches(it) })
         assertEquals(listOf(tile, buds), all.filter { DeviceFilter.BLE.matches(it) })
         // Filters that only mean something live aren't offered, and match nothing saved.
-        assertTrue(DeviceFilter.SAVED_ORDER.none { it.liveOnly } && DeviceFilter.KINDS.all { it in DeviceFilter.SAVED_ORDER })
+        assertTrue(DeviceFilter.SAVED_ORDER.none { it.liveOnly } && DeviceFilter.KINDS.all { it in DeviceFilter.SAVED_ORDER ||
+            (!com.rfsentinel.app.util.Prefs.WIFI && it in DeviceFilter.WIFI_ONLY) })
         assertTrue(all.none { DeviceFilter.NEW.matches(it) })
     }
 

@@ -71,6 +71,8 @@ internal interface MapEngine {
     fun addLayer(json: JSONObject)
     /** Changes one paint property (a colour...) of a layer already on the map. */
     fun setPaint(layer: String, name: String, value: String)
+    /** Changes one number paint property (a radius, an opacity...): the upcoming-alert waves, many times a second. */
+    fun setPaintNumber(layer: String, name: String, value: Float)
 
     // ---- camera ----
     val camera: Camera

@@ -187,7 +187,12 @@ enum class DeviceFilter(val label: String, val liveOnly: Boolean = false) {
          * The main screen's chip order: the counts worth a glance first (flagged, then what's heard on each
          * radio), so they fit without scrolling; the narrower filters after them.
          */
-        val MAIN_ORDER = listOf(ALL, FLAGGED, BLE, WIFI, CELLS, TRACKERS, DRONES, AIRCRAFT, RADIO, TALKGROUPS, WAZE, EXTERNAL, SENTINELS, MESH, LORA, FAVORITES, NEW, CAMERAS) + (KINDS - CAMERAS) + OTHER
+        /** Filters with only WiFi devices in them: left out with the WiFi features ([com.rfsentinel.app.util.Prefs.WIFI]). */
+        val WIFI_ONLY = setOf(WIFI, ROUTERS, ACCESS_POINTS, HOTSPOTS)
+
+        val MAIN_ORDER = (listOf(ALL, FLAGGED, BLE, WIFI) + (if (com.rfsentinel.app.util.Prefs.CELL_NETWORK) listOf(CELLS) else emptyList()) + listOf(TRACKERS, DRONES, AIRCRAFT, RADIO, TALKGROUPS, WAZE, EXTERNAL, SENTINELS, MESH, LORA, FAVORITES, NEW, CAMERAS) + (KINDS - CAMERAS) + OTHER)
+            .filter { (com.rfsentinel.app.util.Prefs.WIFI || it !in WIFI_ONLY) && (com.rfsentinel.app.util.Prefs.BLUETOOTH || it != BLE) &&
+                (com.rfsentinel.app.util.Prefs.SDR || (it != RADIO && it != TALKGROUPS)) && (com.rfsentinel.app.util.Prefs.AIRCRAFT || it != AIRCRAFT) }
 
         /** The chips of a saved snapshot or trace: the main screen's, less those that only mean something live. */
         val SAVED_ORDER = MAIN_ORDER.filterNot { it.liveOnly }

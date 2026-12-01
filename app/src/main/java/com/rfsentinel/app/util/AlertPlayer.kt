@@ -74,15 +74,17 @@ object AlertPlayer {
         val muted = Prefs.alertsSilenced(context)
         val willSpeak = !muted && spoken != null && AlertKind.VOICE !in off && (Prefs.voiceEnabled(context) || (inCar && Prefs.carVoice(context)))
         var beepMs = 0
-        if (!muted && AlertKind.SOUND !in off && Prefs.soundEnabled(context) && (inCar || ringerAllowsSound(context))) {
+        val style = Prefs.alertSoundStyle(context)
+        if (!muted && style != Beeper.STYLE_NONE && AlertKind.SOUND !in off && Prefs.soundEnabled(context) && (inCar || ringerAllowsSound(context))) {
             // Speech holds its own audio focus for exactly as long as it talks; this covers the beeps.
-            val detector = Prefs.detectorSound(context)
-            duckOthers(context, if (detector) 4_500L else 2_500L)
+            val calm = style != Beeper.STYLE_CLASSIC
+            val detector = !calm && Prefs.detectorSound(context)
+            duckOthers(context, if (calm) Beeper.calmDurationMs(style, following) + 600L else if (detector) 4_500L else 2_500L)
             // Our own beeps (1 weak, 2 probable, 3 strong, long-short-long following) at
             // media volume, like Locate: the notification chime was too soft and too quiet.
             val beeps = when (tier) { Tier.STRONG -> 3; Tier.MEDIUM -> 2; else -> 1 }
             val attrs = toneAttributes(context, inCar)
-            beepMs = if (detector) {
+            beepMs = if (calm) Beeper.playCalm(attrs, style, following) else if (detector) {
                 val chosen = Prefs.detectorEffect(context)
                 val clip = SoundClips.Clip.effect(when {
                     chosen != 0 -> chosen
@@ -121,6 +123,28 @@ object AlertPlayer {
     }
 
     /**
+     * The close warning ([com.rfsentinel.app.limits.CloseWarning]): speeding a few seconds before a camera or a police
+     * report. Unlike every other alert - a loud hi-lo siren whatever alert sound style is chosen, a long hard buzz -
+     * then [spoken]. Only the mute / snooze (and, on the phone, silent mode) keeps it quiet; the vibration always runs.
+     */
+    fun urgent(context: Context, spoken: String, voiceKey: String) {
+        val inCar = CarState.connected
+        val muted = Prefs.alertsSilenced(context)
+        var ms = 0
+        if (!muted && Prefs.soundEnabled(context) && (inCar || ringerAllowsSound(context))) {
+            duckOthers(context, Beeper.toneDurationMs(Beeper.urgentAlarm) + 3_000L)
+            ms = Beeper.playUrgent(toneAttributes(context, inCar))
+            alertSoundUntil = System.currentTimeMillis() + ms
+        }
+        if (Prefs.vibrateEnabled(context)) vibrate(context, longArrayOf(0, 450, 90, 450, 90, 450))
+        if (!muted && (Prefs.voiceEnabled(context) || (inCar && Prefs.carVoice(context)))) {
+            val app = context.applicationContext
+            val attrs = alertSpeech(context)
+            main.postDelayed({ Voice.say(app, spoken, VoiceQueue.FOLLOWING, attrs, voiceKey) }, ms + 120L)
+        }
+    }
+
+    /**
      * One short radar-detector tick (no vibration, no voice). Same rules as the alert
      * beeps: off when alerts are muted or the sound is off, and on the phone also in
      * silent / vibrate / Do Not Disturb.
@@ -152,6 +176,17 @@ object AlertPlayer {
     }
 
     private var retryPreview = Runnable { }
+
+    /** Settings > Alert sound style: plays a style as it would sound for a strong alert (classic: the current beeps or effect). */
+    fun previewStyle(context: Context, style: Int) {
+        val attrs = toneAttributes(context, false)
+        when (style) {
+            Beeper.STYLE_NONE -> stopPreview(false)
+            Beeper.STYLE_CLASSIC -> if (Prefs.detectorSound(context)) previewEffect(context, Prefs.detectorEffect(context))
+                else Beeper.play(attrs, Beeper.pattern(3, false))
+            else -> { stopPreview(false); Beeper.playCalm(attrs, style) }
+        }
+    }
 
     /** Stops a Settings preview (an effect or the intro test). */
     fun stopPreview(stopIntro: Boolean) {

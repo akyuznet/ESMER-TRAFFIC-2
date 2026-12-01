@@ -70,6 +70,8 @@ class WazeWatch(
     /** First seen (and logged) reports, and those that have had an alert. */
     private val seen = HashMap<String, Long>()
     private val alerted = HashSet<String>()
+    /** Shown without a word because they were off your road ([Prefs.voiceOnlyOnRoad]). */
+    private val quietlyShown = HashSet<String>()
     /** The smallest call-out distance already spoken for each report. */
     private val calledBand = HashMap<String, Int>()
     /** When a report first had to wait for the map along your way (see the hold in [evaluate]). */
@@ -82,6 +84,9 @@ class WazeWatch(
     private var direct = false
     private var wazeDirect: WazeRtFetcher? = null
     private var wazeDirectRegion = ""
+    /** The fix and time of the last once-a-second evaluation (see [loop]). */
+    private var lastEvalFix: Long? = null
+    private var lastEvalAt = 0L
 
     /** Starts or stops the checks to match Settings (call on every scan (re)start and when Settings closes). */
     fun sync() {
@@ -154,7 +159,17 @@ class WazeWatch(
                     }
                 }
                 WazeStatus.nextCheckAt = lastStart + every * 1000L
-                evaluate(System.currentTimeMillis(), publish = false)
+                // Re-evaluate only when it can come out differently: a new GPS fix (the distances, ahead or behind),
+                // a report waiting for the map's roads, or every few seconds for what changes with time alone (ages,
+                // stale reports). Every second whatever happened cost the most CPU of the whole background service.
+                val t = System.currentTimeMillis()
+                val fix = location()
+                val fixKey = fix?.let { it.elapsedRealtimeNanos xor it.latitude.toRawBits() xor it.longitude.toRawBits() }
+                if (fixKey != lastEvalFix || t - lastEvalAt >= IDLE_EVAL_MS || (heldSince.isNotEmpty() && road.waitingForRoads)) {
+                    lastEvalFix = fixKey
+                    lastEvalAt = t
+                    evaluate(t, publish = false)
+                }
                 delay(1_000)
             }
         } finally {
@@ -252,6 +267,8 @@ class WazeWatch(
         val alertM = WazeStatus.alertM(context)
         val viewM = maxOf(Prefs.wazeViewKm(context) * 1000.0, alertM) // never narrower than the alert range
         val aheadOnly = Prefs.wazeAheadOnly(context)
+        val tolM = Prefs.onRoadToleranceM(context).toDouble()
+        val voiceOnRoad = Prefs.voiceOnlyOnRoad(context)
         val approachOn = Prefs.wazeApproach(context)
         val threshold = Prefs.alertThreshold(context, com.rfsentinel.app.detect.Category.POLICE_REPORT)
         val levels = WazePolice.Type.entries.associateWith { Prefs.wazeLevel(context, it) }
@@ -269,15 +286,22 @@ class WazeWatch(
         // heading); otherwise on the road you're on, ahead of you (the map's roads); where the map can't tell
         // (no data yet, not driving), inside a corridor along your heading.
         val onRoute = if (aheadOnly) routeVerdicts(shown, alertM) else emptyMap()
-        val verdicts = if (aheadOnly && onRoute.isEmpty()) road.verdicts(context, me, alertM, shown.map { it.report }) else onRoute
+        val verdicts = if (aheadOnly && onRoute.isEmpty()) road.verdicts(context, me, alertM, shown.map { it.report }, tolM) else onRoute
         // Stopped (a light, a jam), the last heading still says which way is ahead; with none at all
         // (parked, or not driven yet) nothing is ahead of you, so nothing counts until you drive.
         val lastHeading = if (aheadOnly && onRoute.isEmpty()) road.headingOf(me) else null
         fun quiet(s: WazePolice.Shown) = when (verdicts[s.report.id]) {
             RoadMatch.Verdict.ON_MY_ROAD -> false
             RoadMatch.Verdict.OTHER_ROAD, RoadMatch.Verdict.BEHIND -> true
-            else -> WazePolice.quietWhenUnsure(s.where, lastHeading, me.latitude, me.longitude, s.report.lat, s.report.lon)
+            else -> WazePolice.quietWhenUnsure(s.where, lastHeading, me.latitude, me.longitude, s.report.lat, s.report.lon, tolM)
         }
+        /**
+         * Police (and their mobile cameras) in the alert range but off your road - a cross street, a parallel road:
+         * shown and waving on the map, said nothing. Voiced once it turns out to be on your way (you turned into it).
+         */
+        fun offRoadPolice(s: WazePolice.Shown) = voiceOnRoad && aheadOnly && s.report.type == WazePolice.Type.POLICE &&
+            s.distanceM <= alertM && quiet(s) && verdicts[s.report.id] != RoadMatch.Verdict.BEHIND && !s.where.isBehind &&
+            (s.where.lateralM ?: s.distanceM) <= QUIET_SIDE_M
         // The list shows what counts as on your way; the map keeps the wider picture.
         for (i in shown.indices) shown[i] = shown[i].copy(onMyWay = !(aheadOnly && quiet(shown[i])))
         // In the alert range, and (if asked) ahead on your road.
@@ -297,14 +321,40 @@ class WazeWatch(
 
         var fired = false
         for (s in shown) {
-            if (!counts(s)) continue
             val id = s.report.id
+            if (!counts(s)) {
+                if (!offRoadPolice(s) || id in quietlyShown || id in alerted) continue
+                if (id !in seen && waitingForRoad(s)) continue
+                val first = id !in seen
+                if (first) seen[id] = now
+                if (com.rfsentinel.app.data.AlertMutes.isMuted(context, "waze:$id", now)) continue
+                if (s.level == WazePolice.Level.LOG || s.hit.confidence < threshold) continue
+                quietlyShown += id
+                fired = true
+                com.rfsentinel.app.alpr.UpcomingAlerts.add("waze:$id", s.report.lat, s.report.lon, now)
+                onAlert(OnlineWatch.Alert(s.hit, s.report.lat, s.report.lon, "waze:$id", null, WazePolice.Level.NOTIFY, log = first, offRoad = true))
+                continue
+            }
+            // Shown quietly while off your road, and on it now: say it this time, and watch it for the close warning.
+            if (quietlyShown.remove(id)) {
+                alerted -= id
+                if (s.report.type == WazePolice.Type.POLICE) com.rfsentinel.app.alpr.UpcomingAlerts.setClose("waze:$id",
+                    com.rfsentinel.app.alpr.UpcomingAlerts.Close(
+                        if (s.report.subtype == "POLICE_WITH_MOBILE_CAMERA") "Mobile speed camera" else "Police"))
+            }
             if (id !in seen && id !in alerted && waitingForRoad(s)) continue
 
             val first = id !in seen
             if (first) seen[id] = now
             // Dismissed from the list (its mute button): no alert, no call-outs.
             if (com.rfsentinel.app.data.AlertMutes.isMuted(context, "waze:$id", now)) continue
+            // Any report you'd hear about, ahead of you: waves on the map until you pass it (also below the alert threshold).
+            if (s.level != WazePolice.Level.LOG && s.where.side != WazePolice.Side.BEHIND)
+                com.rfsentinel.app.alpr.UpcomingAlerts.add("waze:$id", s.report.lat, s.report.lon, now,
+                    // Police (and their mobile speed cameras) get the loud close warning when you're speeding.
+                    close = if (s.report.type != WazePolice.Type.POLICE) null
+                        else com.rfsentinel.app.alpr.UpcomingAlerts.Close(
+                            if (s.report.subtype == "POLICE_WITH_MOBILE_CAMERA") "Mobile speed camera" else "Police"))
             val eligible = s.hit.confidence >= threshold
             if (first || (eligible && id !in alerted)) {
                 if (eligible) alerted += id
@@ -326,6 +376,7 @@ class WazeWatch(
         }
         seen.entries.removeAll { now - it.value > WazePolice.MAX_AGE_MS * 2 }
         alerted.retainAll(seen.keys)
+        quietlyShown.retainAll(seen.keys)
         calledBand.keys.retainAll(seen.keys)
         heldSince.keys.retainAll(known.keys)
 
@@ -378,6 +429,10 @@ class WazeWatch(
         const val RETRY_MS = 5_000L
         /** How long a new report waits for the map along your way before geometry alone decides. */
         const val ROAD_HOLD_MS = 10_000L
+        /** Off your road but no further to the side than this: shown quietly. Further off, it isn't about you at all. */
+        const val QUIET_SIDE_M = 300.0
+        /** With no new fix (parked, or GPS slow), still re-evaluated this often: ages and stale reports change with time. */
+        const val IDLE_EVAL_MS = 5_000L
         /** The distances at which a report coming closer is called out again. */
         val APPROACH_BANDS_M = intArrayOf(200, 500, 1000)
 

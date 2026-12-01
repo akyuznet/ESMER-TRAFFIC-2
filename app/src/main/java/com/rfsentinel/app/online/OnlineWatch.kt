@@ -40,7 +40,9 @@ class OnlineWatch(
         /** Sound and voice, a notification only, or nothing beyond the log. */
         val level: WazePolice.Level = WazePolice.Level.LOUD,
         /** False for a sighting already logged that only now clears the alert threshold. */
-        val log: Boolean = true
+        val log: Boolean = true,
+        /** Shown quietly: off the road you're on ([com.rfsentinel.app.util.Prefs.voiceOnlyOnRoad]). */
+        val offRoad: Boolean = false
     )
 
     /** An answer other than 200. */

@@ -25,9 +25,19 @@ internal class AheadOnRoad {
     @Volatile var waitingForRoads = false
         private set
 
-    /** Each report's verdict (by id); none while the map can't tell (no heading, no roads loaded yet). */
-    fun verdicts(context: Context, me: Location, alertM: Double, reports: List<WazePolice.Report>): Map<String, RoadMatch.Verdict> {
-        val h = headingOf(me) ?: run { waitingForRoads = false; return emptyMap() }
+    /**
+     * Each report's verdict (by id); none while the map can't tell (no heading, no roads loaded yet). [maxM]: how
+     * far from your road a report can be and still be on it.
+     */
+    fun verdicts(context: Context, me: Location, alertM: Double, reports: List<WazePolice.Report>,
+                 maxM: Double = 30.0): Map<String, RoadMatch.Verdict> {
+        val p = pathFor(context, me, alertM) ?: return emptyMap()
+        return reports.associate { it.id to RoadMatch.check(p, it.lat, it.lon, maxM).first }
+    }
+
+    /** Your road ahead (worked out again when you've moved or turned); null while the map can't tell. */
+    fun pathFor(context: Context, me: Location, alertM: Double): RoadMatch.Path? {
+        val h = headingOf(me) ?: run { waitingForRoads = false; return null }
         val now = System.currentTimeMillis()
         val moved = com.rfsentinel.app.service.DeviceRegistry.metersBetween(pathLat, pathLon, me.latitude, me.longitude)
         val due = path == null || moved > 25 || RoadMatch.angleDiff(h, pathHeading) > 20 || now - pathAt > 5_000
@@ -45,8 +55,7 @@ internal class AheadOnRoad {
         }
         val p = path
         waitingForRoads = p == null || p.stoppedForData
-        if (p == null) return emptyMap()
-        return reports.associate { it.id to RoadMatch.check(p, it.lat, it.lon).first }
+        return p
     }
 
     /** Your heading while driving; stopped, the last one for 2 minutes (as long as you haven't moved off). */

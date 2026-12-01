@@ -63,6 +63,34 @@ class RoadMatchTest {
     }
 
     @Test
+    fun aCameraDownACrossStreetIsOffYourRoadWhateverTheTolerance() {
+        val cross = road(-600.0 to 500.0, 600.0 to 500.0, cls = "minor")
+        val path = RoadMatch.pathAhead(listOf(northSouth, cross), lat0, lon0, 0.0, 2000.0)
+        for (tol in listOf(20.0, 40.0, 150.0)) {
+            val (la, lo) = frame.toLatLon(150.0, 500.0)
+            assertEquals("150 m down it, tolerance $tol", Verdict.OTHER_ROAD, RoadMatch.check(path, la, lo, tol).first)
+        }
+    }
+
+    @Test
+    fun theToleranceDecidesHowFarBesideYourRoadStillCounts() {
+        val path = RoadMatch.pathAhead(listOf(northSouth), lat0, lon0, 0.0, 2000.0)
+        val (la, lo) = frame.toLatLon(35.0, 600.0) // 35 m to the side, no other road there
+        assertEquals(Verdict.OTHER_ROAD, RoadMatch.check(path, la, lo, 20.0).first)
+        assertEquals(Verdict.ON_MY_ROAD, RoadMatch.check(path, la, lo, 40.0).first)
+    }
+
+    @Test
+    fun theOffsetFromYourRoadIsMeasured() {
+        val path = RoadMatch.pathAhead(listOf(northSouth), lat0, lon0, 0.0, 2000.0)
+        val (la, lo) = frame.toLatLon(15.0, 400.0)
+        val (off, ahead) = RoadMatch.offset(path, la, lo)!!
+        assertEquals(15.0, off, 1.0)
+        assertTrue(ahead)
+        assertNull(RoadMatch.offset(null, la, lo))
+    }
+
+    @Test
     fun anOverpassDoesNot() {
         val bridge = RoadTiles.Road(road(-400.0 to 700.0, 400.0 to 700.0).lat, road(-400.0 to 700.0, 400.0 to 700.0).lon, "motorway", 0, "bridge", 1)
         assertEquals(Verdict.OTHER_ROAD, verdict(listOf(northSouth, bridge), 12.0, 701.0).first)
