@@ -1333,6 +1333,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         section.addView(schoolStatus, at)
         com.rfsentinel.app.limits.SchoolZones.start(this)
+        com.rfsentinel.app.alpr.CameraUpdate.start(this) // the built-in camera list's monthly refresh
         schoolStatus.postDelayed({ schoolStatus.text = com.rfsentinel.app.limits.SchoolZones.status }, 3_000)
     }
 
@@ -3850,6 +3851,18 @@ class SettingsActivity : AppCompatActivity() {
                 s !is com.rfsentinel.app.alpr.CameraPrefetch.State.Locating && s !is com.rfsentinel.app.alpr.CameraPrefetch.State.Downloading
             binding.prefetchCamerasText.text = com.rfsentinel.app.ui.cameraPrefetchText(s, located)
         }
+        // The built-in Australian camera list: how many, from where, and when it was last updated (monthly).
+        val builtInCameras = TextView(this).apply {
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, binding.prefetchCamerasText.textSize)
+            setTextColor(binding.prefetchCamerasText.currentTextColor)
+            setPadding(binding.prefetchCamerasText.paddingLeft, 0, binding.prefetchCamerasText.paddingRight, binding.prefetchCamerasText.paddingBottom)
+            text = com.rfsentinel.app.alpr.BundledCameras.summary
+        }
+        (binding.prefetchCamerasText.parent as? android.view.ViewGroup)?.let { p -> p.addView(builtInCameras, p.indexOfChild(binding.prefetchCamerasText) + 1) }
+        Thread({
+            com.rfsentinel.app.alpr.AlprStore.load(applicationContext)
+            runOnUiThread { builtInCameras.text = com.rfsentinel.app.alpr.BundledCameras.summary }
+        }, "BuiltInCameras").apply { isDaemon = true }.start()
         binding.deflockButton.setOnClickListener { com.rfsentinel.app.alpr.DeflockBulk.start(this) }
         stopObservingDeflock = com.rfsentinel.app.alpr.DeflockBulk.observe { s ->
             binding.deflockButton.isEnabled = !com.rfsentinel.app.alpr.DeflockBulk.isRunning

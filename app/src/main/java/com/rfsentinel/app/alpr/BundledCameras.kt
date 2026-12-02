@@ -6,25 +6,25 @@ import java.util.Locale
 import kotlin.math.floor
 
 /**
- * Speed and red-light cameras imported from the ESMERTRAFFIC project: every fixed, red-light and tunnel camera on
- * Transport for NSW's speed camera map ([TFNSW_CAMERAS], [TFNSW_TUNNELS]) plus OpenStreetMap's fixed, red-light
- * and average-speed cameras across Australia (the `osm` lines of [ASSET]). As in ESMERTRAFFIC, the NSW sites are
- * the authority: an OSM camera within [SAME_CAMERA_M] of one is the same camera, and only lends it its limit and
- * facing ([combine]).
+ * The speed and red-light cameras built into the app, for all of Australia:
  *
- * Built into the app, so they warn offline from the first launch, and kept apart from [AlprStore]'s download
- * cache, so an area refresh (which replaces every cached camera in its box) never drops them. Where the cache
- * has a camera of the same kind within [SAME_CAMERA_M], that one is shown instead ([notIn]).
+ *  - **NSW**: every fixed, red-light and tunnel camera on Transport for NSW's speed camera map ([TFNSW_CAMERAS],
+ *    [TFNSW_TUNNELS]; CC BY 4.0).
+ *  - **ACT**: the ACT Government's fixed, red-light and point-to-point cameras ([AustraliaCameras.act]; CC BY 4.0).
+ *  - **Everywhere else** (and anything the official lists lack): OpenStreetMap's fixed, red-light and
+ *    average-speed cameras across Australia ([AustraliaCameras.osm]; ODbL). The other states publish their cameras
+ *    only as street addresses, if at all.
  *
- * Lines are ESMERTRAFFIC's `C,lat,lon,type,limit,bearing,source`: type `fixed`, `redlight` or `average`
- * (with ` school` for a school zone), limit and bearing may be blank, source `nsw` or `osm`.
+ * The official sites are the authority: an OSM camera within [SAME_CAMERA_M] of one is the same camera, and only
+ * lends it its limit and facing ([combine]). All three are refreshed monthly ([CameraUpdate]); until a refresh has
+ * saved a copy, the one built into the app is read.
  *
- * Data © OpenStreetMap contributors (ODbL); Transport for NSW (CC BY 4.0).
+ * Kept apart from [AlprStore]'s download cache, so an area refresh (which replaces every cached camera in its box)
+ * never drops them; the two are combined for the map and the alerts by [withCache].
  */
 object BundledCameras {
 
-    const val ASSET = "esmer_cameras.csv"
-    /** Transport for NSW's speed camera map (ESMERTRAFFIC's CameraSources says how to refresh it). */
+    /** Transport for NSW's speed camera map ([CameraUpdate] fetches the latest monthly). */
     const val TFNSW_CAMERAS = "tfnsw/speed_cameras_data.csv"
     /** The two ends of each tunnel zone: `objectPublicID:startLat,startLon,nearStartLat,nearStartLon,endLat,endLon,nearEndLat,nearEndLon`. */
     const val TFNSW_TUNNELS = "tfnsw/speed_camera_tunnels.txt"
@@ -37,36 +37,59 @@ object BundledCameras {
 
     fun fromNsw(c: KnownCamera) = c.osmId.startsWith(ID_PREFIX + "nsw/")
 
-    /** Where a bundled camera's data comes from, for alerts and the camera's details. */
-    fun source(c: KnownCamera) =
-        if (fromNsw(c)) "Transport for NSW speed camera map (CC BY 4.0)" else "OpenStreetMap contributors (ODbL)"
+    /** From a government list (NSW, ACT): the authority on where a camera is and what kind. */
+    fun isOfficial(c: KnownCamera) = fromNsw(c) || AustraliaCameras.fromAct(c)
 
-    /** The cameras in the app's built-in list; empty when it can't be read. */
+    /** Where a bundled camera's data comes from, for alerts and the camera's details. */
+    fun source(c: KnownCamera) = when {
+        fromNsw(c) -> "Transport for NSW speed camera map (CC BY 4.0)"
+        AustraliaCameras.fromAct(c) -> "ACT Government traffic camera locations (CC BY 4.0)"
+        else -> "OpenStreetMap contributors (ODbL)"
+    }
+
+    /** "1,684 built-in cameras: 467 NSW, 30 ACT, 1,187 OpenStreetMap · ..." (Settings). */
+    @Volatile var summary = "Not loaded yet"
+        private set
+
+    /** The cameras in the app's built-in list (or its monthly refresh); empty when nothing can be read. */
     fun read(context: Context): List<KnownCamera> {
-        fun lines(name: String) = runCatching { context.assets.open(name).bufferedReader().use { it.readLines() } }
-            .onFailure { android.util.Log.w("BundledCameras", "could not read $name", it) }
-            .getOrDefault(emptyList())
-        return combine(nsw(lines(TFNSW_CAMERAS), lines(TFNSW_TUNNELS)), parse(lines(ASSET).asSequence()))
+        fun <T> part(name: String, asset: String, parse: (java.io.Reader) -> List<T>): Pair<List<T>, Long> {
+            val f = CameraUpdate.file(context, name)
+            if (f.isFile) runCatching { f.bufferedReader().use(parse) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it to f.lastModified() }
+            return runCatching { context.assets.open(asset).bufferedReader().use(parse) }
+                .onFailure { android.util.Log.w("BundledCameras", "could not read $asset", it) }
+                .getOrDefault(emptyList()) to 0L
+        }
+        val tunnels = runCatching { context.assets.open(TFNSW_TUNNELS).bufferedReader().use { it.readLines() } }.getOrDefault(emptyList())
+        val (nsw, nswAt) = part(CameraUpdate.NSW_FILE, TFNSW_CAMERAS) { nsw(it.readLines(), tunnels) }
+        val (act, actAt) = part(CameraUpdate.ACT_FILE, AustraliaCameras.ACT_ASSET) { AustraliaCameras.act(it) }
+        val (osm, osmAt) = part(CameraUpdate.OSM_FILE, AustraliaCameras.OSM_ASSET) { AustraliaCameras.osm(it) }
+        val all = combine(nsw + act, osm)
+        val updated = listOf(nswAt, actAt, osmAt).filter { it > 0 }.minOrNull()
+        summary = String.format(Locale.US, "%,d built-in cameras: %,d NSW, %,d ACT and %,d from OpenStreetMap (rest of Australia) · %s",
+            all.size, nsw.size, act.size, all.size - nsw.size - act.size,
+            if (updated == null) "as built into the app; checked for updates monthly"
+            else "updated " + java.text.DateFormat.getDateInstance().format(java.util.Date(updated)) + "; checked monthly")
+        return all
     }
 
     /**
-     * The official NSW sites plus the OSM cameras of [esmer] (its own `nsw` lines are an older copy of the NSW
-     * map, so they're left out). Each NSW site takes the limit and facing of the nearest OSM camera within
-     * [SAME_CAMERA_M]; OSM cameras that close to a NSW site are the same camera and are dropped.
+     * The [official] sites (NSW, ACT) plus the [osm] cameras. Each official site takes the limit and facing of the
+     * nearest OSM camera within [SAME_CAMERA_M]; OSM cameras that close to an official site are the same camera
+     * and are dropped.
      */
-    fun combine(nsw: List<KnownCamera>, esmer: List<KnownCamera>): List<KnownCamera> {
-        val osm = esmer.filterNot(::fromNsw)
+    fun combine(official: List<KnownCamera>, osm: List<KnownCamera>): List<KnownCamera> {
         fun metres(a: KnownCamera, b: KnownCamera) = DeviceRegistry.metersBetween(a.lat, a.lon, b.lat, b.lon)
         fun close(a: KnownCamera, b: KnownCamera) =
             kotlin.math.abs(a.lat - b.lat) < 0.002 && kotlin.math.abs(a.lon - b.lon) < 0.003 && metres(a, b) <= SAME_CAMERA_M
-        val sites = nsw.map { site ->
+        val sites = official.map { site ->
             val o = osm.filter { close(site, it) }.minByOrNull { metres(site, it) } ?: return@map site
             site.copy(
                 direction = site.direction ?: o.direction,
                 maxspeed = if (site.type == KnownCamera.Kind.SPEED) site.maxspeed ?: o.maxspeed else null
             )
         }
-        return sites + osm.filter { o -> nsw.none { close(it, o) } }
+        return sites + osm.filter { o -> official.none { close(it, o) } }
     }
 
     /**
@@ -160,51 +183,60 @@ object BundledCameras {
         return out
     }
 
-    fun parse(lines: Sequence<String>): List<KnownCamera> = lines.mapNotNull(::parseLine).toList()
+    /**
+     * What the map and the alerts use: the cameras downloaded for the areas around you ([cached]) and the built-in
+     * ones, each camera once. Where both have the same camera (same kind within [SAME_CAMERA_M]), an official
+     * built-in site wins and takes the download's limit and facing when it has none of its own; otherwise the
+     * download's copy (the newer OpenStreetMap data) is kept.
+     */
+    fun withCache(cached: List<KnownCamera>, bundled: List<KnownCamera>): List<KnownCamera> {
+        if (bundled.isEmpty()) return cached
+        val (official, osm) = bundled.partition(::isOfficial)
+        val cells = grid(cached)
+        val replaced = HashSet<KnownCamera>()
+        val sites = official.map { site ->
+            val twins = twinsOf(site, cells)
+            if (twins.isEmpty()) return@map site
+            replaced += twins
+            val o = twins.minBy { DeviceRegistry.metersBetween(it.lat, it.lon, site.lat, site.lon) }
+            site.copy(
+                direction = site.direction ?: o.direction,
+                maxspeed = if (site.type == KnownCamera.Kind.SPEED) site.maxspeed ?: twins.firstNotNullOfOrNull { it.maxspeed } else null
+            )
+        }
+        val kept = if (replaced.isEmpty()) cached else cached.filterNot { it in replaced }
+        return kept + sites + notIn(kept, osm)
+    }
 
-    /** One camera line, or null for a comment or a line that doesn't parse. */
-    fun parseLine(line: String): KnownCamera? {
-        val p = line.split(',')
-        if (p.size < 3 || p[0].trim() != "C") return null
-        val lat = p[1].trim().toDoubleOrNull() ?: return null
-        val lon = p[2].trim().toDoubleOrNull() ?: return null
-        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
-        val type = p.getOrNull(3)?.trim().orEmpty()
-        val kind = if (type.substringBefore(' ') == "redlight") KnownCamera.Kind.RED_LIGHT else KnownCamera.Kind.SPEED
-        val source = if (p.getOrNull(6)?.trim() == "nsw") "nsw" else "osm"
-        return KnownCamera(
-            osmId = ID_PREFIX + source + "/" + String.format(Locale.ROOT, "%.5f,%.5f", lat, lon),
-            lat = lat, lon = lon,
-            brand = null,
-            operator = if (source == "nsw") "Transport for NSW" else null,
-            direction = p.getOrNull(5)?.trim()?.toDoubleOrNull()?.takeIf { it >= 0 }?.let { ((it % 360 + 360) % 360).toInt() },
-            kind = kind,
-            maxspeed = if (kind == KnownCamera.Kind.SPEED) p.getOrNull(4)?.trim()?.toIntOrNull()?.takeIf { it > 0 } else null
-        )
+    private fun cell(v: Double) = floor(v * 100).toInt()
+    private fun key(la: Int, lo: Int) = la.toLong() * 100_000L + lo
+
+    /** Speed and red-light cameras by ~1 km cell (0.01°). */
+    private fun grid(cameras: List<KnownCamera>): HashMap<Long, MutableList<KnownCamera>> {
+        val cells = HashMap<Long, MutableList<KnownCamera>>()
+        for (c in cameras) {
+            if (c.type == KnownCamera.Kind.ALPR) continue
+            cells.getOrPut(key(cell(c.lat), cell(c.lon))) { ArrayList() } += c
+        }
+        return cells
+    }
+
+    /** The cameras in [cells] of [b]'s kind within [SAME_CAMERA_M] of it (its own and the 8 cells around). */
+    private fun twinsOf(b: KnownCamera, cells: Map<Long, List<KnownCamera>>): List<KnownCamera> {
+        val la = cell(b.lat)
+        val lo = cell(b.lon)
+        val out = ArrayList<KnownCamera>(0)
+        for (i in -1..1) for (j in -1..1) cells[key(la + i, lo + j)]?.forEach {
+            if (it.type == b.type && DeviceRegistry.metersBetween(it.lat, it.lon, b.lat, b.lon) < SAME_CAMERA_M) out += it
+        }
+        return out
     }
 
     /** The [bundled] cameras that [cached] doesn't already have (same kind within [SAME_CAMERA_M]). */
     fun notIn(cached: List<KnownCamera>, bundled: List<KnownCamera>): List<KnownCamera> {
         if (bundled.isEmpty()) return bundled
-        // Grid of ~1 km cells (0.01°): each bundled camera is checked against its own and the 8 cells around it.
-        fun cell(v: Double) = floor(v * 100).toInt()
-        fun key(la: Int, lo: Int) = la.toLong() * 100_000L + lo
-        val cells = HashMap<Long, MutableList<KnownCamera>>()
-        for (c in cached) {
-            if (c.type == KnownCamera.Kind.ALPR) continue
-            cells.getOrPut(key(cell(c.lat), cell(c.lon))) { ArrayList() } += c
-        }
+        val cells = grid(cached)
         if (cells.isEmpty()) return bundled
-        return bundled.filter { b ->
-            val la = cell(b.lat)
-            val lo = cell(b.lon)
-            for (i in -1..1) for (j in -1..1) {
-                val twin = cells[key(la + i, lo + j)]?.any {
-                    it.type == b.type && DeviceRegistry.metersBetween(it.lat, it.lon, b.lat, b.lon) < SAME_CAMERA_M
-                } == true
-                if (twin) return@filter false
-            }
-            true
-        }
+        return bundled.filter { twinsOf(it, cells).isEmpty() }
     }
 }

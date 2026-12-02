@@ -37,16 +37,17 @@
 
 ESMER-TRAFFIC2 is a map you keep on screen while you drive. It:
 
-- shows **every fixed, red-light, average-speed and tunnel camera in NSW** (Transport for NSW), plus OpenStreetMap's
-  cameras across Australia
+- shows **speed and red-light cameras across Australia**, built in: every fixed, red-light and tunnel camera in NSW
+  (Transport for NSW), the ACT's fixed, red-light and point-to-point cameras (ACT Government), and OpenStreetMap's
+  cameras for the other states, all updated monthly
 - knows the **posted speed limit on every NSW road** and warns when you're over it
 - knows **NSW school zones** with their hours and the school term dates, so there are no warnings in the holidays
 - shows **Waze police reports** and other Waze hazards
 - speaks only about what is **on the road you are driving on**, so cameras on a cross street don't interrupt you
 - flashes a big **centre alert box** that you can read at a glance, with the distance counting down live
 
-All NSW cameras, speed limits and school zones are built into the app, so they work with no signal.
-Waze reports need a data connection.
+The cameras, NSW speed limits and school zones are built into the app, so they work with no signal from the first
+launch; nothing is downloaded at setup. Waze reports need a data connection.
 
 ## Alerts
 
@@ -168,9 +169,20 @@ The code is still there, so it can be brought back.
 | File | What | Source |
 |---|---|---|
 | `app/src/main/assets/tfnsw/speed_cameras_data.csv`, `speed_camera_tunnels.txt` | NSW fixed, red-light and tunnel cameras | Transport for NSW (CC BY 4.0) |
-| `app/src/main/assets/esmer_cameras.csv` | NSW cameras merged with OpenStreetMap's Australian cameras | ESMERTRAFFIC; © OpenStreetMap contributors (ODbL) |
+| `app/src/main/assets/cameras/act_cameras.json` | ACT fixed, red-light-and-speed and point-to-point cameras (mobile sites and decommissioned cameras left out) | ACT Government, data.act.gov.au (CC BY 4.0) |
+| `app/src/main/assets/cameras/osm_australia.json` | Fixed, red-light and average-speed cameras across Australia | © OpenStreetMap contributors (ODbL) |
 | `app/src/main/assets/speed_limits_nsw.bin` | Every posted speed limit in NSW, in 0.05° tiles, mapped straight from the APK | Transport for NSW speed zones, via ESMERTRAFFIC |
 | `app/src/main/assets/school_zones_nsw.csv` | NSW school zones, hours and term dates | Transport for NSW, via ESMERTRAFFIC |
+
+The other states publish their cameras only as street addresses, or not as data at all, so OpenStreetMap covers them.
+Where an official list and OpenStreetMap have the same camera (within 150 m), the official position and type are
+kept and OpenStreetMap lends the speed limit and facing when the official list has none. The same goes for cameras
+downloaded with *Download cameras around me*: an official camera wins and takes their limit and facing.
+
+**Monthly update:** once a month, when online, the app fetches the three camera lists again
+(`alpr/CameraUpdate.kt`) and uses the new copy. A list that fails, or comes back with far fewer cameras, keeps the
+previous copy. Settings shows how many built-in cameras there are and when they were last updated. The 200 km
+download radius, *Download cameras around me* and the automatic download for the area the map shows are unchanged.
 
 Road shapes for following the road come from OpenFreeMap, and police reports from Waze. Both are fetched while you drive.
 
@@ -201,7 +213,7 @@ labelled ESMER-TRAFFIC2 on the phone.
 
 | Area | Code |
 |---|---|
-| Built-in NSW + OSM cameras | `alpr/BundledCameras.kt` |
+| Built-in Australian cameras and their monthly update | `alpr/BundledCameras.kt`, `alpr/AustraliaCameras.kt`, `alpr/CameraUpdate.kt` |
 | Upcoming alerts and yellow rings | `alpr/UpcomingAlerts.kt`, `ui/Ripple.kt`, `car/RippleOverlay.kt` |
 | NSW speed limits, over-speed, close warning | `limits/NswSpeedLimits.kt`, `limits/RoadLimits.kt`, `limits/OverSpeed.kt`, `limits/CloseWarning.kt` |
 | NSW school zones | `limits/SchoolZones.kt`, `limits/SchoolZoneWatch.kt` |
@@ -222,7 +234,7 @@ shared must stay public under GPL-3.0. This is not the official RF Sentinel app 
 official builds are on [RF Sentinel's releases page](https://github.com/CIS-C0/RFSentinel/releases).
 
 The NSW cameras, speed limits, school zones and the over-speed rule come from the ESMERTRAFFIC project.
-Data: Transport for NSW (CC BY 4.0), © OpenStreetMap contributors (ODbL), OpenFreeMap, Waze.
+Data: Transport for NSW (CC BY 4.0), ACT Government (CC BY 4.0), © OpenStreetMap contributors (ODbL), OpenFreeMap, Waze.
 
 **Disclaimer:** ESMER-TRAFFIC2 is a driving aid, not a guarantee. Camera, limit and school-zone data can be out of
 date or wrong, and a missed warning is no defence. Watch the road and the signs, and keep to the posted limit.

@@ -1327,6 +1327,7 @@ class MapFragment : Fragment() {
         startGps()
         if (tripId == null) { ripples.removeCallbacks(rippleFrame); ripples.post(rippleFrame) }
         com.rfsentinel.app.limits.SchoolZones.start(act) // drawn once loaded (the next redraw)
+        com.rfsentinel.app.alpr.CameraUpdate.start(act) // the built-in camera list's monthly refresh
         // Precise GPS while the map is on screen, so devices land where they were heard.
         if (tripId == null) ScanForegroundService.mapShown(act)
         com.rfsentinel.app.alpr.CctvStore.onChanged = { activity?.runOnUiThread { if (alive) rf?.safe("static") { rf?.maybeRedrawStatic(force = true); renderLive() } } }

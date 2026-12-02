@@ -446,6 +446,7 @@ class ScanForegroundService : Service() {
         OuiWatchlist.load(this)
         // School zones: loaded, and new term dates fetched from Transport for NSW when a month old.
         com.rfsentinel.app.limits.SchoolZones.start(this)
+        com.rfsentinel.app.alpr.CameraUpdate.start(this) // the built-in camera list's monthly refresh
         serviceScope.launch {
             val today = java.util.Calendar.getInstance().apply {
                 set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)

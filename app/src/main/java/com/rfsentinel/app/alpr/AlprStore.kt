@@ -46,7 +46,7 @@ object AlprStore {
     private val areaListType = object : TypeToken<List<CameraArea>>() {}.type
 
     /**
-     * The downloaded cameras plus the built-in ones ([BundledCameras]) the download doesn't already have.
+     * The downloaded cameras and the built-in ones ([BundledCameras]), each camera once ([BundledCameras.withCache]).
      * Only the downloaded part ([saved]) is written to the cache file.
      */
     @Volatile var cameras: List<KnownCamera> = emptyList()
@@ -59,7 +59,17 @@ object AlprStore {
     /** Replaces the downloaded cameras and what the app shows: them plus the built-in ones they don't have. */
     private fun publish(list: List<KnownCamera>) {
         saved = list
-        cameras = if (bundled.isEmpty()) list else list + BundledCameras.notIn(list, bundled)
+        cameras = BundledCameras.withCache(list, bundled)
+    }
+
+    /** Reads the built-in list again (after [CameraUpdate] saved a newer one) and republishes; off the main thread. */
+    fun reloadBundled(context: Context) {
+        load(context)
+        val fresh = BundledCameras.read(context)
+        synchronized(this) {
+            bundled = fresh
+            publish(saved)
+        }
     }
     /** Areas already downloaded, so the map doesn't fetch them again. */
     @Volatile var areas: List<CameraArea> = emptyList()
