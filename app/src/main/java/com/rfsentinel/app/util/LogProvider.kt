@@ -74,7 +74,7 @@ class LogProvider : ContentProvider() {
 
     private fun index(): String = buildString {
         val base = "content://${context?.packageName}.logs"
-        append("RF Sentinel over adb: adb exec-out content read --uri $base/<path>\n\nHardware logs:\n")
+        append("ESMER TRAFFIC over adb: adb exec-out content read --uri $base/<path>\n\nHardware logs:\n")
         HwLogs.all.forEach { append("  ${it.file.removeSuffix(".log")}  - ${it.title}\n") }
         append("\nTraces and snapshots with SDR / USB WiFi activity, newest first:\n  trace/latest\n")
         com.rfsentinel.app.service.SdrTrack.ids().forEach { (id, bytes) -> append("  trace/$id  (${bytes / 1024} KB)\n") }

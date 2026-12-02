@@ -279,7 +279,7 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             return
         }
         if (Permissions.missingRequired(this).isNotEmpty()) {
-            message("Open RF Sentinel on the phone", "Location and Nearby devices are needed to scan")
+            message("Open ESMER TRAFFIC on the phone", "Location and Nearby devices are needed to scan")
             return
         }
         try {
@@ -287,7 +287,7 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             message("Scanning started",
                 if (HomeScreen.phoneScreenOn(this)) null else "Phone screen off: Android limits Bluetooth scanning")
         } catch (e: Exception) {
-            message("Couldn't start scanning", "Open RF Sentinel on the phone")
+            message("Couldn't start scanning", "Open ESMER TRAFFIC on the phone")
         }
     }
 
@@ -327,7 +327,7 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
 
     private fun headline(): Card {
         val running = ScanForegroundService.isRunning
-        if (!running) return Card(HEADLINE, "Not scanning", "Tap Start scanning below", null, CarUi.WEAK_COLOR, "OFF", "RF Sentinel")
+        if (!running) return Card(HEADLINE, "Not scanning", "Tap Start scanning below", null, CarUi.WEAK_COLOR, "OFF", "ESMER TRAFFIC")
         val devices = DeviceRegistry.snapshot()
         val ambient = com.rfsentinel.app.online.AmbientThreats.top(this)
         val (color, text) = CarUi.threat(devices, Prefs.alertThreshold(this), ambient)
@@ -341,7 +341,7 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
     }
 
     private fun cardFor(id: String, now: Long): Card? = when {
-        id == MESSAGE -> messageText?.let { (t, d) -> Card(id, t, d, null, 0xFF0B5C63.toInt(), "RF SENTINEL", null) }
+        id == MESSAGE -> messageText?.let { (t, d) -> Card(id, t, d, null, 0xFF0B5C63.toInt(), "ESMER TRAFFIC", null) }
         id.startsWith(DEVICE) -> DeviceRegistry.get(id.removePrefix(DEVICE))?.let { s ->
             Card(id, CarUi.title(s), CarUi.tagLine(s), CarUi.signalLine(s, now), CarUi.colorFor(s),
                 s.best?.category?.shortTag ?: "DEVICE", com.rfsentinel.app.detect.DeviceIntel.formatDistance(s.distanceM))

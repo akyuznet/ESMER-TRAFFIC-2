@@ -11,10 +11,10 @@ import com.rfsentinel.app.BuildConfig
 object AboutDialog {
     fun show(activity: AppCompatActivity) {
         val html = """
-            <b>RF Sentinel ${BuildConfig.VERSION_NAME}</b><br/>
-            Copyright &copy; 2026 CIS-C0. Free software under the GNU General Public
-            License v3.0: you may share and modify it under its terms. It comes with
-            ABSOLUTELY NO WARRANTY. Source code: github.com/CIS-C0/RFSentinel<br/><br/>
+            <b>ESMER TRAFFIC ${BuildConfig.VERSION_NAME}</b><br/>
+            A modified version of RF Sentinel, Copyright &copy; 2026 CIS-C0. Free software under the GNU
+            General Public License v3.0: you may share and modify it under its terms. It comes with
+            ABSOLUTELY NO WARRANTY. Source code: github.com/akyuznet/ESMER-TRAFFIC-2<br/><br/>
             Passive, receive-only Bluetooth LE and WiFi scanner. It never transmits to,
             connects to, jams or spoofs any device. Scans, detections, history and traces stay
             on this phone. Internet is used only for map data: the map (OpenFreeMap${if (MapEngine.mapboxAvailable(activity)) ", or Mapbox if you choose it in Settings" else ""}),

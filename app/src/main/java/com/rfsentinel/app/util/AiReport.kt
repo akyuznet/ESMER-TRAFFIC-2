@@ -22,13 +22,13 @@ object AiReport {
     ): String = buildString {
         val since = now - DAYS * 86_400_000L
         val recent = matches.filter { it.timestamp >= since }
-        appendLine("# RF Sentinel report: the last $DAYS days")
+        appendLine("# ESMER TRAFFIC report: the last $DAYS days")
         appendLine()
-        appendLine("Made ${time(now)} by RF Sentinel $version.")
+        appendLine("Made ${time(now)} by ESMER TRAFFIC $version.")
         appendLine()
         appendLine("## How to read this")
         appendLine()
-        appendLine("RF Sentinel is a passive scanner: it only listens for Bluetooth, WiFi and radio signals around the phone and flags")
+        appendLine("ESMER TRAFFIC is a passive scanner: it only listens for Bluetooth, WiFi and radio signals around the phone and flags")
         appendLine("the ones that match police, surveillance and tracker signatures. Positions are where the phone was when it heard")
         appendLine("the device, not where the device is. RSSI is signal strength in dBm: about -40 is very close, -90 is far.")
         appendLine("Times are the phone's local time.")

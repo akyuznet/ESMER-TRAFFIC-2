@@ -106,7 +106,7 @@ class MainActivity : AppCompatActivity() {
             "Location (precise) and Nearby devices" else "Location (precise)"
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Permissions needed to scan")
-            .setMessage("RF Sentinel needs $what to scan, and Android won't ask again. " +
+            .setMessage("ESMER TRAFFIC needs $what to scan, and Android won't ask again. " +
                 "Open the app's settings, then Permissions, and allow them.")
             .setPositiveButton("Open app settings") { _, _ ->
                 runCatching {

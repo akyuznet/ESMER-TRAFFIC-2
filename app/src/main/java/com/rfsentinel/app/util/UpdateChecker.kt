@@ -21,10 +21,10 @@ import java.net.URL
  */
 object UpdateChecker {
 
-    private const val API = "https://api.github.com/repos/CIS-C0/RFSentinel/releases/latest"
+    private const val API = "https://api.github.com/repos/akyuznet/ESMER-TRAFFIC-2/releases/latest"
     /** Every release, prereleases too (newest first), for Settings › Include prerelease builds. */
-    private const val API_ALL = "https://api.github.com/repos/CIS-C0/RFSentinel/releases?per_page=10"
-    private const val RELEASES = "https://github.com/CIS-C0/RFSentinel/releases/latest"
+    private const val API_ALL = "https://api.github.com/repos/akyuznet/ESMER-TRAFFIC-2/releases?per_page=10"
+    private const val RELEASES = "https://github.com/akyuznet/ESMER-TRAFFIC-2/releases/latest"
 
     /** The newest release: its version, the APK's link, size and SHA-256 (as GitHub lists them) and the notes page. */
     data class Latest(val version: String, val apkUrl: String?, val notesUrl: String, val apkSize: Long = 0L, val apkSha256: String? = null)
@@ -59,7 +59,9 @@ object UpdateChecker {
         var apk: String? = null; var size = 0L; var sha: String? = null
         if (assets != null) for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
-            if (a.optString("name").endsWith(suffix)) {
+            val name = a.optString("name")
+            // ESMER-TRAFFIC2's releases carry one APK, the full build, named ESMER-TRAFFIC2-v<version>.apk.
+            if (name.endsWith(suffix) || (!foss && apk == null && name.endsWith(".apk") && !name.contains("foss", ignoreCase = true))) {
                 apk = a.optString("browser_download_url"); size = a.optLong("size", 0L)
                 sha = a.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
             }
@@ -116,7 +118,7 @@ object UpdateChecker {
         }
         MaterialAlertDialogBuilder(activity)
             .setTitle("Check for updates?")
-            .setMessage("RF Sentinel can ask GitHub whether a newer version is out when the app opens (at most every " +
+            .setMessage("ESMER TRAFFIC can ask GitHub whether a newer version is out when the app opens (at most every " +
                 "6 hours). GitHub sees your IP address; nothing about your scans is sent.\n\nIf you installed it from " +
                 "F-Droid, F-Droid already brings you updates.\n\nYou can change this any time in Settings.")
             .setPositiveButton("Check for updates") { _, _ -> answer(true); checkOnStartup(activity) }
@@ -169,7 +171,7 @@ object UpdateChecker {
             if (isNewer(latest.version, current) && BuildConfig.FLAVOR == "foss" && !signedByUs(activity)) {
                 // Built and signed by F-Droid: Android would refuse our APK over it, so F-Droid updates it.
                 MaterialAlertDialogBuilder(activity)
-                    .setTitle("RF Sentinel ${latest.version} is available")
+                    .setTitle("ESMER TRAFFIC ${latest.version} is available")
                     .setMessage("You have $current. This copy was built and signed by F-Droid, so it updates through F-Droid " +
                         "once F-Droid has built the new version.")
                     .setPositiveButton("OK", null)
@@ -177,7 +179,7 @@ object UpdateChecker {
                     .show()
             } else if (isNewer(latest.version, current)) {
                 MaterialAlertDialogBuilder(activity)
-                    .setTitle("RF Sentinel ${latest.version} is available")
+                    .setTitle("ESMER TRAFFIC ${latest.version} is available")
                     .setMessage("You have $current. It downloads here and installs over this one - your history and settings are kept. " +
                         "Scanning stops while it installs.")
                     .setPositiveButton("Install now") { _, _ -> installNow(activity, latest) }
@@ -187,7 +189,7 @@ object UpdateChecker {
             } else if (!silent) {
                 MaterialAlertDialogBuilder(activity)
                     .setTitle("You're up to date")
-                    .setMessage("RF Sentinel $current is the latest version.")
+                    .setMessage("ESMER TRAFFIC $current is the latest version.")
                     .setPositiveButton("OK", null)
                     .show()
             }
@@ -213,7 +215,7 @@ object UpdateChecker {
         }
         var job: kotlinx.coroutines.Job? = null
         val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle("Updating to RF Sentinel ${latest.version}")
+            .setTitle("Updating to ESMER TRAFFIC ${latest.version}")
             .setView(box)
             .setCancelable(false)
             .setNegativeButton("Cancel") { _, _ -> job?.cancel() }
@@ -252,7 +254,7 @@ object UpdateChecker {
     private fun failed(activity: AppCompatActivity, latest: Latest, why: String) {
         MaterialAlertDialogBuilder(activity)
             .setTitle("Couldn't install the update")
-            .setMessage("$why\n\nYou can download RF Sentinel ${latest.version} from GitHub and install it yourself.")
+            .setMessage("$why\n\nYou can download ESMER TRAFFIC ${latest.version} from GitHub and install it yourself.")
             .setPositiveButton("Open release page") { _, _ -> open(activity, latest.notesUrl) }
             .setNegativeButton("Close", null)
             .show()
@@ -261,7 +263,7 @@ object UpdateChecker {
     /** Android asks each app to be allowed to install apps: one switch, then the update carries on from here. */
     private fun askToAllowInstalls(activity: AppCompatActivity, latest: Latest) {
         MaterialAlertDialogBuilder(activity)
-            .setTitle("Allow RF Sentinel to install updates")
+            .setTitle("Allow ESMER TRAFFIC to install updates")
             .setMessage("Android needs you to allow this once: it opens a switch called \"Allow from this source\". " +
                 "Turn it on, come back, and the update starts by itself. Nothing else is installed this way.")
             .setPositiveButton("Open the switch") { _, _ ->

@@ -559,7 +559,7 @@ class DeviceDetailActivity : AppCompatActivity() {
 
     private fun shareFull(s: DeviceRegistry.Snapshot?) {
         val text = buildString {
-            appendLine("RF Sentinel device report")
+            appendLine("ESMER TRAFFIC device report")
             appendLine(binding.titleText.text)
             appendLine(binding.subtitleText.text)
             buildSections(s).forEach { (title, rows) ->

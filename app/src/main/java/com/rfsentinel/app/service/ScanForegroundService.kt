@@ -1963,7 +1963,7 @@ class ScanForegroundService : Service() {
         if (e.kind == PlaceWatch.Kind.NEW) {
             val what = name ?: "A device"
             placeHits[e.mac] = now to Hit(Category.CUSTOM, "New device: $what", 70,
-                "$what wasn't around while RF Sentinel learned the watched place, and was heard twice within a minute, at ${e.rssi} dBm.", how)
+                "$what wasn't around while ESMER TRAFFIC learned the watched place, and was heard twice within a minute, at ${e.rssi} dBm.", how)
             classified.remove(e.mac) // its next advert picks the match up
             return
         }

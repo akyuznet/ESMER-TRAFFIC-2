@@ -296,7 +296,7 @@ object FloatingMap {
         }
         val cover = View(context).apply {
             setOnTouchListener(onTouch)
-            contentDescription = "RF Sentinel map: tap to open, drag to move, pinch to zoom"
+            contentDescription = "ESMER TRAFFIC map: tap to open, drag to move, pinch to zoom"
         }
         frame.addView(cover, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         close.bringToFront()

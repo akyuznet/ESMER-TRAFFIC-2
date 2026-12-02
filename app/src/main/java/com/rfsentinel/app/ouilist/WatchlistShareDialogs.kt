@@ -79,11 +79,11 @@ object WatchlistShareDialogs {
             .setPositiveButton("Send link") { _, _ ->
                 a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "RF Sentinel watchlist ($n entries). Tap to add them: $link\nOr in RF Sentinel › Watchlist › Import from code: $code")
+                    putExtra(Intent.EXTRA_TEXT, "ESMER TRAFFIC watchlist ($n entries). Tap to add them: $link\nOr in ESMER TRAFFIC › Watchlist › Import from code: $code")
                 }, "Send the watchlist link"))
             }
             .setNeutralButton("Copy link") { _, _ ->
-                (a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("RF Sentinel watchlist", link))
+                (a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ESMER TRAFFIC watchlist", link))
                 toast(a, "Copied")
             }
             .setNegativeButton("Close", null)
@@ -103,7 +103,7 @@ object WatchlistShareDialogs {
         val frame = LinearLayout(a).apply { setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0); addView(input) }
         MaterialAlertDialogBuilder(a)
             .setTitle("Import from code")
-            .setMessage("The code or link someone shared from RF Sentinel.")
+            .setMessage("The code or link someone shared from ESMER TRAFFIC.")
             .setView(frame)
             .setPositiveButton("Get entries") { _, _ -> onCode(input.text.toString()) }
             .setNegativeButton("Cancel", null)
@@ -135,7 +135,7 @@ object WatchlistShareDialogs {
     /** Shows the shared rules as they'll look in the watchlist before anything is added. */
     private fun confirm(a: AppCompatActivity, json: String, done: () -> Unit) {
         val entries = runCatching { OuiWatchlist.parseCustomJson(json) }.getOrNull()
-        if (entries == null) { message(a, "Can't add them", "This share isn't a valid RF Sentinel watchlist."); return }
+        if (entries == null) { message(a, "Can't add them", "This share isn't a valid ESMER TRAFFIC watchlist."); return }
         if (entries.isEmpty()) { message(a, "Empty share", "This share has no entries."); return }
         val n = entries.size
         val replaced = entries.count { OuiWatchlist.customEntry(it.prefix) != null }
@@ -155,7 +155,7 @@ object WatchlistShareDialogs {
             .setPositiveButton("Add") { _, _ ->
                 runCatching { OuiWatchlist.importCustomJson(a, json) }
                     .onSuccess { toast(a, "Added $it ${if (it == 1) "entry" else "entries"}"); done() }
-                    .onFailure { message(a, "Can't add them", "This share isn't a valid RF Sentinel watchlist.") }
+                    .onFailure { message(a, "Can't add them", "This share isn't a valid ESMER TRAFFIC watchlist.") }
             }
             .setNegativeButton("Cancel", null)
             .show()

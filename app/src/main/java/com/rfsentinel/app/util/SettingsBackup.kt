@@ -77,13 +77,17 @@ object SettingsBackup {
             }
             files.put(p.file, out)
         }
-        val root = JSONObject().put("app", "RF Sentinel").put("format", FORMAT).put("version", BuildConfig.VERSION_NAME)
+        val root = JSONObject().put("app", APP_ID).put("format", FORMAT).put("version", BuildConfig.VERSION_NAME)
             .put("created", now).put("files", files)
             .put(WHITELIST, JSONArray(whitelist.map { JSONObject().put("mac", it.mac).put("note", it.note) }))
         val themes = CustomThemes.backup(context)
         if (themes.length() > 0) root.put(THEMES, themes)
         return root.toString(2)
     }
+
+    /** Written into backups; backups made before the rename (or by RF Sentinel, which this app is based on) say "RF Sentinel". */
+    private const val APP_ID = "ESMER TRAFFIC"
+    private val APP_IDS = setOf(APP_ID, "RF Sentinel")
 
     /** Reads a backup file's text; null when it is bigger than [MAX_BYTES] (or unreadable). */
     fun read(input: InputStream): String? {
@@ -113,14 +117,14 @@ object SettingsBackup {
     private class Opened(val files: JSONObject?, val themes: JSONArray?, val whitelist: JSONArray?)
 
     private fun open(text: String): Any {
-        if (text.length > MAX_BYTES) return Result.Refused("That file is too big to be an RF Sentinel backup")
+        if (text.length > MAX_BYTES) return Result.Refused("That file is too big to be an ESMER TRAFFIC backup")
         val root = runCatching { JSONObject(text) }.getOrNull() ?: return Result.Refused("That isn't a backup file (not valid JSON)")
         if (root.has("deviceHistory") || root.has("sessionDevices")) return Result.Refused(
             "That is a device export, not a settings backup. Bring its devices back with Import device history; " +
                 "Back up settings to a file writes the file this restores.")
-        if (root.optString("app") != "RF Sentinel") return Result.Refused("That isn't an RF Sentinel backup")
+        if (root.optString("app") !in APP_IDS) return Result.Refused("That isn't an ESMER TRAFFIC backup")
         val format = root.optInt("format", 0)
-        if (format < 1 || format > FORMAT) return Result.Refused("That backup is from a newer version of RF Sentinel - update the app first")
+        if (format < 1 || format > FORMAT) return Result.Refused("That backup is from a newer version of ESMER TRAFFIC - update the app first")
         val files = root.optJSONObject("files")
         val themes = root.optJSONArray(THEMES)
         val whitelist = root.optJSONArray(WHITELIST)

@@ -158,7 +158,7 @@ object OuiSpyBleProtocol {
                 "Reported by OUI-SPY Detector (camera maker's address or name)", SOURCE)
             0, 1 -> Hit(Category.CUSTOM, "OUI-SPY target" + (desc?.let { ": $it" } ?: ""), 70,
                 "Matched the watchlist set on the OUI-SPY board", SOURCE)
-            else -> null // Flipper, Pwnagotchi, Amazon Sidewalk, floods, evil twin / karma: outside RF Sentinel's scope
+            else -> null // Flipper, Pwnagotchi, Amazon Sidewalk, floods, evil twin / karma: outside ESMER TRAFFIC's scope
         }
         val wifi = method == 1 || method == 4 || method == 5 || (method == 9 && channel != 0)
         return EspSighting(mac = mac, rssi = rssi, ble = !wifi,

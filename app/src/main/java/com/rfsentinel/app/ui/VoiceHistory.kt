@@ -59,7 +59,7 @@ object VoiceHistory {
             }
             .setNeutralButton("Share") { _, _ ->
                 com.rfsentinel.app.util.Exporter.shareFiles(a, l.calls.map { it.file }, "audio/wav",
-                    "RF Sentinel voice (${l.calls.size})", "Share voice history")
+                    "ESMER TRAFFIC voice (${l.calls.size})", "Share voice history")
             }
             .setNegativeButton("Delete") { _, _ ->
                 val c = l.calls.getOrNull(picked)

@@ -77,11 +77,11 @@ class SettingsActivity : AppCompatActivity() {
             "Italy: Leonardo / Selex police radios, Selea and Elsag plate readers.\n" +
             "Netherlands: Zepcam body cams.\n" +
             "Sweden: Axon body cams of the Swedish police, Sepura and Airbus Rakel radios."
-        const val WAZE_WARNING_SHORT = "Use at your own risk. Reports come from third-party services RF Sentinel doesn't run or endorse " +
+        const val WAZE_WARNING_SHORT = "Use at your own risk. Reports come from third-party services ESMER TRAFFIC doesn't run or endorse " +
             "(OpenWeb Ninja with your own key, or Waze itself); your account, your responsibility."
         const val WAZE_WARNING = "Waze police reports are read through OpenWeb Ninja's Waze API with your own API key.\n\n" +
             "• Use this feature at your own risk.\n" +
-            "• OpenWeb Ninja and Waze are third-party services. RF Sentinel isn't affiliated with them, doesn't endorse them, " +
+            "• OpenWeb Ninja and Waze are third-party services. ESMER TRAFFIC isn't affiliated with them, doesn't endorse them, " +
             "and does not grant you any right to use them or their data: you're responsible for following their terms and your local laws.\n" +
             "• Each request sends a box of about 4 km around your position to OpenWeb Ninja, and may cost you money on your plan.\n" +
             "• Reports are unverified crowd reports and can be wrong or out of date.\n\n" +
@@ -89,9 +89,9 @@ class SettingsActivity : AppCompatActivity() {
 
         const val WAZE_DIRECT_WARNING = "Direct reads Waze police reports from Waze itself, using the Waze app's own protocol.\n\n" +
             "• Use this feature at your own risk.\n" +
-            "• RF Sentinel registers an anonymous Waze account on this phone (stored encrypted) and presents itself to Waze as the Waze app. " +
+            "• ESMER TRAFFIC registers an anonymous Waze account on this phone (stored encrypted) and presents itself to Waze as the Waze app. " +
             "Each update sends Waze, a Google service, your IP address and your position rounded to a 1 km grid (about 500 m off at most), as often as you set below (every minute by default).\n" +
-            "• Waze isn't affiliated with RF Sentinel and may change or block this at any time; you're responsible for following their terms and your local laws.\n" +
+            "• Waze isn't affiliated with ESMER TRAFFIC and may change or block this at any time; you're responsible for following their terms and your local laws.\n" +
             "• Reports are unverified crowd reports and can be wrong or out of date. Only police reports are used.\n\n" +
             "It stays off unless you enable it, and you can switch back to OpenWeb Ninja or turn it off at any time."
 
@@ -471,17 +471,17 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle("Export a hardware log")
             .setItems(names) { _, i ->
                 val log = logs[i]
-                shareLog(log.file.removeSuffix(".log"), "RF Sentinel ${log.title} log") { hwReport(log) }
+                shareLog(log.file.removeSuffix(".log"), "ESMER TRAFFIC ${log.title} log") { hwReport(log) }
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
     /** External hardware › Export all hardware logs: every log in one file, the ones with something in them. */
-    private fun exportAllHardwareLogs() = shareLog("hardware", "RF Sentinel hardware logs") {
+    private fun exportAllHardwareLogs() = shareLog("hardware", "ESMER TRAFFIC hardware logs") {
         val logs = com.rfsentinel.app.util.HwLogs.all
         val used = logs.filterNot { it.isEmpty(this) }
-        val sb = StringBuilder("RF Sentinel - all hardware logs\n")
+        val sb = StringBuilder("ESMER TRAFFIC - all hardware logs\n")
         sb.append("Empty: ${logs.filter { it.isEmpty(this) }.joinToString { it.title }.ifEmpty { "none" }}\n")
         for (log in used) sb.append("\n").append("=".repeat(60)).append("\n").append(hwReport(log))
         sb.toString()
@@ -534,7 +534,7 @@ class SettingsActivity : AppCompatActivity() {
         val uri = runCatching { androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file) }.getOrNull() ?: return
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/vnd.tcpdump.pcap")
             .putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, "RF Sentinel capture ${file.name}")
+            .putExtra(Intent.EXTRA_SUBJECT, "ESMER TRAFFIC capture ${file.name}")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share .pcap recording"))
     }
 
@@ -542,13 +542,13 @@ class SettingsActivity : AppCompatActivity() {
     private fun shareRawSdr() {
         val files = com.rfsentinel.app.sdr.P25Record.rawFiles(this)
         if (files.isEmpty()) { Toast.makeText(this, "Nothing captured yet: turn on Log everything the RTL-SDR hears", Toast.LENGTH_LONG).show(); return }
-        com.rfsentinel.app.util.Exporter.shareFiles(this, files, "audio/wav", "RF Sentinel raw SDR captures (${files.size})", "Share raw SDR captures")
+        com.rfsentinel.app.util.Exporter.shareFiles(this, files, "audio/wav", "ESMER TRAFFIC raw SDR captures (${files.size})", "Share raw SDR captures")
     }
 
     private fun shareP25Recordings() {
         val files = com.rfsentinel.app.sdr.P25Record.files(this)
         if (files.isEmpty()) { Toast.makeText(this, "No P25 calls recorded yet", Toast.LENGTH_SHORT).show(); return }
-        com.rfsentinel.app.util.Exporter.shareFiles(this, files, "audio/wav", "RF Sentinel P25 recordings (${files.size})", "Share P25 recordings")
+        com.rfsentinel.app.util.Exporter.shareFiles(this, files, "audio/wav", "ESMER TRAFFIC P25 recordings (${files.size})", "Share P25 recordings")
     }
 
     /** The recording's size and frame count, refreshed every second while it runs. */
@@ -749,7 +749,7 @@ class SettingsActivity : AppCompatActivity() {
                     "• the OUI-SPY app isn't connected to it: a board connected to a phone stops advertising. " +
                     "Force stop that app in Android's app settings, then unplug the board for a few seconds\n" +
                     "• if it's paired in Android's Bluetooth settings but won't connect, tap Forget there, then power the board off and on\n" +
-                    "• Bluetooth is on and RF Sentinel may use Nearby devices")
+                    "• Bluetooth is on and ESMER TRAFFIC may use Nearby devices")
                 .setPositiveButton("Try again") { _, _ -> pairOuiSpy() }
                 .setNegativeButton("OK", null)
                 .show()
@@ -760,7 +760,7 @@ class SettingsActivity : AppCompatActivity() {
             .setItems(labels.toTypedArray()) { _, i ->
                 if (i < boards.size) {
                     Prefs.setOuiSpyBoard(this, boards[i].mac)
-                    Toast.makeText(this, "Paired - RF Sentinel connects to it while scanning", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Paired - ESMER TRAFFIC connects to it while scanning", Toast.LENGTH_LONG).show()
                     ouiSpyChanged()
                 } else forgetOuiSpy()
             }
@@ -809,7 +809,7 @@ class SettingsActivity : AppCompatActivity() {
             "Setup wizard: walks through the permissions and main choices again.\n\n" +
                 "Update check: asks GitHub at most every 6 hours and only speaks up when a new version is out.\n\n" +
                 "Check for updates: asks GitHub for a newer version now. \"Install now\" downloads it and installs it over this " +
-                "one (Android asks you once to allow RF Sentinel to install apps, then shows its own Update card). History and " +
+                "one (Android asks you once to allow ESMER TRAFFIC to install apps, then shows its own Update card). History and " +
                 "settings are kept, and scanning stops while it installs.\n\n" +
                 "Discreet mode: hides details on the lock screen and in notifications.\n\n" +
                 "Fullscreen: hides the status bar and Android's navigation bar for more room.\n\n" +
@@ -878,7 +878,7 @@ class SettingsActivity : AppCompatActivity() {
                 "When the app opens: begins scanning each time you open the app, so camera and other alerts are on " +
                 "without tapping Start. Stopping it by hand keeps it stopped until the app is opened again.\n\n" +
                 "In the car: starts scanning when the phone connects to your car's Bluetooth and stops when you leave. " +
-                "Android Auto also starts it when RF Sentinel opens on the car screen.\n\n" +
+                "Android Auto also starts it when ESMER TRAFFIC opens on the car screen.\n\n" +
                 "Record a trace in the car: records a GPS trace from the moment the phone connects to your car until you leave, " +
                 "then saves it with your other traces."),
         Section("follow", binding.headerFollow, binding.sectionFollow,
@@ -1006,7 +1006,7 @@ class SettingsActivity : AppCompatActivity() {
                 "• RTL-SDR dongle or HackRF: notices two-way radios transmitting nearby (signal strength only, nothing is decoded). " +
                 "The HackRF is only ever used to receive.\n\n" +
                 "OUI-SPY over Bluetooth needs its App-Controlled firmware. Relay mode passes on every network and device it hears " +
-                "so RF Sentinel's own lists check them (the board also sends standard Wi-Fi scan probes).\n\n" +
+                "so ESMER TRAFFIC's own lists check them (the board also sends standard Wi-Fi scan probes).\n\n" +
                 "Hardware not working? Export its log (each piece of hardware and Sentinel Link has its own), or all of them in " +
                 "one file, and send it to the developer.\n\n" +
                 "WiFi deauth attacks (with Hacking tools on): the USB WiFi adapter counts the frames that knock devices off a " +
@@ -1040,7 +1040,7 @@ class SettingsActivity : AppCompatActivity() {
                 "RadioReference developer key; your position rounded to ~1 km is sent to RadioReference, at most once a day per area.\n\n" +
                 "Changes apply from the next sweep while scanning."),
         Section("link", binding.headerLink, binding.sectionLink,
-            "Link RF Sentinel phones near each other over Bluetooth: every linked phone shows the same devices on its list, " +
+            "Link ESMER TRAFFIC phones near each other over Bluetooth: every linked phone shows the same devices on its list, " +
                 "radar and map, whichever phone heard them first - including what each phone's ESP32 board, USB WiFi adapter " +
                 "or RTL-SDR hears. Alerts sound on every phone and say which Sentinel heard the device.\n\n" +
                 "Linking: tap \"Link up a Sentinel\" on one phone and \"Join a Sentinel\" on the other, then check that both " +
@@ -1060,7 +1060,7 @@ class SettingsActivity : AppCompatActivity() {
             "Watchlist & rules: the vendor prefixes and rules that flag a device; add your own.\n\n" +
                 "Whitelist: devices you trust, never flagged.\n\n" +
                 "About & sources: version, licence, where the signatures come from, and the app's limits.\n\n" +
-                "Crash log: if RF Sentinel ever closes unexpectedly, what went wrong is saved on this phone (never sent " +
+                "Crash log: if ESMER TRAFFIC ever closes unexpectedly, what went wrong is saved on this phone (never sent " +
                 "automatically). Export it to send to the developer; the app also offers this the next time it opens.")
     )
 
@@ -1551,12 +1551,12 @@ class SettingsActivity : AppCompatActivity() {
 
     /** The ⓘ of the settings laid out in the layout file, and the units beside their number fields. */
     private fun addDetails() {
-        info(binding.autoUpdateSwitch, "When RF Sentinel opens, it asks GitHub whether a newer release is out. Off: nothing is sent until you tap Check for updates.")
+        info(binding.autoUpdateSwitch, "When ESMER TRAFFIC opens, it asks GitHub whether a newer release is out. Off: nothing is sent until you tap Check for updates.")
         info(binding.prereleaseSwitch, "Update checks also offer prerelease builds: test versions published on GitHub before " +
             "a full release, with the newest features and more bugs. Off: only full releases are offered.")
         info(binding.discreetSwitch, "Hides what was detected on the lock screen and in notifications.")
         info(binding.fullscreenSwitch, "Hides the status bar and Android's navigation bar for more room. Swipe from the edge of the screen to see them for a moment.")
-        info(binding.screenLabel, "Always on: the screen never turns off while RF Sentinel is open.\n\nOn while charging: stays on in the car or on a desk (recommended).\n\nNormal: turns off like any other app.")
+        info(binding.screenLabel, "Always on: the screen never turns off while ESMER TRAFFIC is open.\n\nOn while charging: stays on in the car or on a desk (recommended).\n\nNormal: turns off like any other app.")
         info(binding.rotationLabel, "Normal follows the phone's auto-rotate.\n\nAuto-rotate, upside down too: also turns upside down, which phones like the Pixel never do on their own.\n\nAlways upside down: the USB-C port at the top, for an antenna or adapter plugged in.")
         info(binding.listSizeLabel, "How much each row of the device list and History takes.\n\nRegular: every line, as before.\n\n" +
             "Compact: smaller text and spacing, about a third more rows.\n\nDense: two lines a row, the address and details " +
@@ -1567,15 +1567,15 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.scanModeLabel, "Maximum finds devices fastest and uses the most battery. Battery saver notices them later.")
         info(binding.intervalLabel, "How often WiFi is scanned. Android allows an app 4 scans in 2 minutes unless WiFi scan throttling is turned off in Developer options.")
         withUnit(binding.intervalInput, "s")
-        info(binding.batteryButton, "Opens Android's battery settings: set RF Sentinel to Unrestricted so scanning keeps going with the screen off.")
+        info(binding.batteryButton, "Opens Android's battery settings: set ESMER TRAFFIC to Unrestricted so scanning keeps going with the screen off.")
         info(binding.carAutoSwitch, "Starts scanning when the phone connects to your car's Bluetooth or Android Auto, and stops when you leave.")
         info(binding.carMessagesSwitch, "While the phone is on Android Auto, each alert shows on the car screen as a message " +
-            "from RF Sentinel, with a notification sound from the car. Turn this off to keep the car screen clear: the alert " +
+            "from ESMER TRAFFIC, with a notification sound from the car. Turn this off to keep the car screen clear: the alert " +
             "sound, the spoken alert and the app's own car screens still work, and nothing goes to the phone's notifications either.")
         info(binding.carRecordSwitch, "Records a GPS trace when the phone connects to your car's Bluetooth or Android Auto, and saves it when you leave. Starts scanning too if it isn't running. A trace you started yourself is never stopped.")
         info(binding.bleEaseSwitch, "While headphones, a car or a speaker plays over Bluetooth, the scan drops from Maximum to Balanced and stops listening for long-range devices, so the music doesn't cut out. It catches a few fewer faint devices meanwhile, and goes back as soon as the audio disconnects.")
         info(binding.blePassiveSwitch, "Android normally reports a device only after three radio packets worked: the device's advert, the phone's request, the device's answer. Listen-only reports it from the advert alone, so faint and far devices show up that the ordinary scan misses, and the phone sends nothing while scanning.\n\nThe cost: the answer is where many devices put their name, so more rows stay unnamed. Needs Android 16 QPR2 or later.")
-        info(binding.bleScreenOffAllSwitch, "With the screen off Android pauses the full Bluetooth scan, and RF Sentinel only hears the makers and services it listens for by name. On, it asks for every kind of advert instead, so the whole list keeps working with the screen off.\n\nUses more battery: the phone handles every advert while it would otherwise sleep.")
+        info(binding.bleScreenOffAllSwitch, "With the screen off Android pauses the full Bluetooth scan, and ESMER TRAFFIC only hears the makers and services it listens for by name. On, it asks for every kind of advert instead, so the whole list keeps working with the screen off.\n\nUses more battery: the phone handles every advert while it would otherwise sleep.")
         info(binding.carMusicSwitch, "When the phone connects to your car's Bluetooth, starts the music app you choose and presses Play, even if the app isn't open. Android doesn't let an app open another app's screen in the background, so its screen stays closed.")
         info(binding.presetLabel, PRESETS_INFO)
         info(binding.thresholdLabel, "Weak: every match, more false alarms.\n\nProbable: recommended.\n\nStrong only: the fewest alerts.\n\n" +
@@ -1599,11 +1599,11 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.shortVoiceSwitch, "\"Body cam\", \"Police car\", \"Speed camera, 50\" instead of whole sentences.")
         info(binding.voiceSsidSwitch, "A WiFi alert also says the name of the network the device broadcasts: \"Police car, network Fleet 12\". A hidden network has no name to say.")
         info(binding.bubbleSwitch, "A small bubble over other apps (Waze, Google Maps...) showing the threat level. Needs \"Display over other apps\".")
-        info(binding.floatingMapSwitch, "A small map over other apps, centred on you, with the same device dots as RF Sentinel's map. It always uses OpenFreeMap: a window this small has no room for Mapbox's logo and info button.")
+        info(binding.floatingMapSwitch, "A small map over other apps, centred on you, with the same device dots as ESMER TRAFFIC's map. It always uses OpenFreeMap: a window this small has no room for Mapbox's logo and info button.")
         info(binding.followSwitch, "Warns when a tracker or flagged device keeps moving with you, for at least the time and distance below - whether it stays in range or keeps turning up again: heard at 3 or more places along your way within 2 hours.")
         withUnit(binding.followMinutesInput, "min", PLACE_UNIT_WIDEST)
         withUnit(binding.followMetersInput, "m", PLACE_UNIT_WIDEST)
-        info(binding.placeWatchSwitch, "For a phone left in one place: home, a hotel room, a camp. Turn it on there: RF Sentinel first " +
+        info(binding.placeWatchSwitch, "For a phone left in one place: home, a hotel room, a camp. Turn it on there: ESMER TRAFFIC first " +
             "learns every device around (Learn for), then, for devices close by (Signal from):\n" +
             "• New device: one it didn't learn, heard twice within the time set. Alerts.\n" +
             "• Gone: one quiet for the time set. Logged.\n" +
@@ -1631,7 +1631,7 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.ouiSpyRelaySwitch, "Every device the OUI-SPY board hears comes into the list, not just its own matches.")
         info(binding.ouiSpyEnginesButton, "Which of the board's detection engines run: Flock BLE and Flock WiFi (Flock Safety " +
             "cameras), Sky Spy (drones) and Detector. Where there are no Flock cameras, turn the two Flock engines off. " +
-            "RF Sentinel's own checks are set under What to detect.")
+            "ESMER TRAFFIC's own checks are set under What to detect.")
         info(binding.ouiSpyPhoneBleSwitch, "Off: while the OUI-SPY board is connected and live, the phone's own Bluetooth scan " +
             "pauses and the board does the Bluetooth scanning (it hears farther, and faster). It comes back on its own if the " +
             "board drops out. Turn on Relay everything too, or only the board's engine matches come in.")
@@ -1981,7 +1981,7 @@ class SettingsActivity : AppCompatActivity() {
             if (s == com.rfsentinel.app.util.SettingsBackup.Section.THEMES) "${s.label}: ${found.themes}" else s.label
         }.toTypedArray()
         MaterialAlertDialogBuilder(this)
-            .setTitle("Restore what? Ticked parts are replaced, then RF Sentinel restarts")
+            .setTitle("Restore what? Ticked parts are replaced, then ESMER TRAFFIC restarts")
             .setMultiChoiceItems(labels, BooleanArray(labels.size) { true }) { _, which, on ->
                 if (on) chosen += found.sections[which] else chosen -= found.sections[which]
             }
@@ -2324,7 +2324,7 @@ class SettingsActivity : AppCompatActivity() {
             "transmissions in Radio sweep) is turned into text by Android's own on-device speech recognition, shown under it in " +
             "Tools › Voice history. Everything stays " +
             "on the phone. Android lets an app use its speech recognition only with the microphone permission, so it asks for " +
-            "it: RF Sentinel never opens the microphone, it gives the recognizer the call's sound. Radio speech is noisy and " +
+            "it: ESMER TRAFFIC never opens the microphone, it gives the recognizer the call's sound. Radio speech is noisy and " +
             "full of codes, so expect mistakes. For other languages, download them for offline speech in Android's settings." +
             (if (com.rfsentinel.app.sdr.WhisperNative.available) " With the Whisper model (button below) Whisper transcribes instead: English only, " +
                 "on any Android version, no microphone permission. The model (75 MB) is downloaded from Hugging Face only when you tap " +
@@ -3583,7 +3583,7 @@ class SettingsActivity : AppCompatActivity() {
         updateMusicButton()
         binding.batteryButton.setOnClickListener {
             runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-                .onFailure { Toast.makeText(this, "Open Android Settings > Apps > RF Sentinel > Battery", Toast.LENGTH_LONG).show() }
+                .onFailure { Toast.makeText(this, "Open Android Settings > Apps > ESMER TRAFFIC > Battery", Toast.LENGTH_LONG).show() }
         }
 
         // Categories
@@ -3702,7 +3702,7 @@ class SettingsActivity : AppCompatActivity() {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Allow the floating map")
                     .setMessage("Android needs the \"Display over other apps\" permission for the floating map. " +
-                        "Turn it on for RF Sentinel on the next screen, then come back and switch the map on.")
+                        "Turn it on for ESMER TRAFFIC on the next screen, then come back and switch the map on.")
                     .setPositiveButton("Open settings") { _, _ ->
                         runCatching {
                             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
@@ -3733,7 +3733,7 @@ class SettingsActivity : AppCompatActivity() {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Allow the floating bubble")
                     .setMessage("Android needs the \"Display over other apps\" permission for the bubble. " +
-                        "Turn it on for RF Sentinel on the next screen, then come back and switch the bubble on.")
+                        "Turn it on for ESMER TRAFFIC on the next screen, then come back and switch the bubble on.")
                     .setPositiveButton("Open settings") { _, _ ->
                         runCatching {
                             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))

@@ -481,7 +481,7 @@ object UsbWifi {
         val s = Session(d.deviceName, chip)
         s.status = "USB WiFi (${chip.name}) · starting…"
         sessions += s
-        log("Starting ${chip.name} (${"%04x:%04x".format(d.vendorId, d.productId)}) - RF Sentinel ${com.rfsentinel.app.BuildConfig.VERSION_NAME}, " +
+        log("Starting ${chip.name} (${"%04x:%04x".format(d.vendorId, d.productId)}) - ESMER TRAFFIC ${com.rfsentinel.app.BuildConfig.VERSION_NAME}, " +
             "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}" +
             if (sessions.size > 1) " - adapter ${sessions.size} of ${sessions.size}, sharing the channels" else "")
         val previous = lastThread[d.deviceName]

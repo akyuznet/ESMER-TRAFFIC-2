@@ -59,7 +59,7 @@ object TakCot {
             "time=\"$t\" start=\"$t\" stale=\"${stamp(now + STALE_MS)}\">" +
             String.format(Locale.US, "<point lat=\"%.6f\" lon=\"%.6f\" hae=\"9999999.0\" ce=\"50.0\" le=\"9999999.0\"/>", lat, lon) +
             "<detail><contact callsign=\"${x(label)}\"/>" +
-            "<remarks>${x("RF Sentinel: $label · $category · confidence $confidence% · $uid · heard near here")}</remarks></detail></event>"
+            "<remarks>${x("ESMER TRAFFIC: $label · $category · confidence $confidence% · $uid · heard near here")}</remarks></detail></event>"
     }
 
     private fun x(s: String) = ExportText.xml(s)

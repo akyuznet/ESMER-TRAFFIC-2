@@ -80,7 +80,7 @@ class SentinelLinkActivity : AppCompatActivity() {
         val intro = TextView(this).apply {
             textSize = 14f
             setLineSpacing(0f, 1.2f)
-            text = "Link RF Sentinel phones near each other over Bluetooth: each one shows the same devices on its list, " +
+            text = "Link ESMER TRAFFIC phones near each other over Bluetooth: each one shows the same devices on its list, " +
                 "radar and map - with what any phone's external hardware hears - whichever phone heard them first. " +
                 "Linked phones share while they scan. A Meshtastic node and an internet relay below reach Sentinels " +
                 "further away, each on its own switch, with Bluetooth sharing on or off."
@@ -194,11 +194,11 @@ class SentinelLinkActivity : AppCompatActivity() {
             textSize = 14f
             setLineSpacing(0f, 1.2f)
             text = "Reach Sentinels kilometres away through a Meshtastic node: a LoRa board with the official firmware, " +
-                "paired with this phone over Bluetooth. RF Sentinel adds a private channel named ${com.rfsentinel.app.link.MeshCodec.CHANNEL_NAME} " +
+                "paired with this phone over Bluetooth. ESMER TRAFFIC adds a private channel named ${com.rfsentinel.app.link.MeshCodec.CHANNEL_NAME} " +
                 "to the node, made from the group's key, so only your group reads it. It goes in an empty slot (1 to 7) and " +
-                "RF Sentinel only sends on it: never on the primary channel 0 or a channel you set up, and never to MQTT. " +
+                "ESMER TRAFFIC only sends on it: never on the primary channel 0 or a channel you set up, and never to MQTT. " +
                 "Others only see encrypted packets. LoRa is slow: watchlist matches go " +
-                "first, then flagged devices, then every other device, a few per packet. While RF Sentinel uses the node, " +
+                "first, then flagged devices, then every other device, a few per packet. While ESMER TRAFFIC uses the node, " +
                 "the Meshtastic app on this phone can't."
         }
         meshSwitch = SwitchMaterial(this).apply {

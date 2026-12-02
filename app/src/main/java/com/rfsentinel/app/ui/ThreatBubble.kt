@@ -240,12 +240,12 @@ object ThreatBubble {
             color = 0xFFFFFFFF.toInt(); textAlign = Paint.Align.CENTER; isFakeBoldText = true; textSize = 20 * d
         }
 
-        init { contentDescription = "RF Sentinel threat level" }
+        init { contentDescription = "ESMER TRAFFIC threat level" }
 
         fun set(level: Level, count: Int) {
             if (level == this.level && count == this.count) return
             this.level = level; this.count = count
-            contentDescription = "RF Sentinel: ${if (count == 0) "all clear" else "$count flagged"}"
+            contentDescription = "ESMER TRAFFIC: ${if (count == 0) "all clear" else "$count flagged"}"
             invalidate()
         }
 

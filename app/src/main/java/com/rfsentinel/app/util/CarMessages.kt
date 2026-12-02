@@ -68,14 +68,14 @@ object CarMessages {
     private fun show(context: Context) {
         val user = Person.Builder().setName("You").setKey("rfsentinel-user").build()
         val sender = Person.Builder()
-            .setName("RF Sentinel")
+            .setName("ESMER TRAFFIC")
             .setKey("rfsentinel")
             .setIcon(runCatching {
                 IconCompat.createWithBitmap(ContextCompat.getDrawable(context, R.mipmap.ic_launcher)!!.toBitmap(128, 128))
             }.getOrNull())
             .build()
         val style = NotificationCompat.MessagingStyle(user)
-            .setConversationTitle("RF Sentinel")
+            .setConversationTitle("ESMER TRAFFIC")
             .setGroupConversation(false)
         unread.forEach { style.addMessage(it.text, it.time, sender) }
 

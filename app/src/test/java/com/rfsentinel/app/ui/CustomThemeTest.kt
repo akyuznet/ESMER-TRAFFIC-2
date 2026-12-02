@@ -114,8 +114,8 @@ class CustomThemeTest {
     fun aFileThatIsNotAThemeIsRefusedWithAReason() {
         fun why(text: String) = try { CustomThemes.parseShared(text); fail("accepted"); "" } catch (e: CustomThemes.BadThemeFile) { e.message!! }
         assertTrue(why("hello").contains("not valid JSON"))
-        assertTrue(why("""{"app":"Other","type":"theme","format":1}""").contains("isn't an RF Sentinel theme"))
-        assertTrue(why("""{"app":"RF Sentinel","type":"backup","format":1}""").contains("isn't an RF Sentinel theme"))
+        assertTrue(why("""{"app":"Other","type":"theme","format":1}""").contains("isn't an ESMER TRAFFIC theme"))
+        assertTrue(why("""{"app":"RF Sentinel","type":"backup","format":1}""").contains("isn't an ESMER TRAFFIC theme"))
         assertTrue(why("""{"app":"RF Sentinel","type":"theme","format":9,"theme":{}}""").contains("newer version"))
         assertTrue(why("""{"app":"RF Sentinel","type":"theme","format":1}""").contains("no theme"))
         // A picture that is not a picture offers no banner to take.

@@ -535,7 +535,7 @@ object SdrRadio {
         if (!mgr.hasPermission(d)) {
             com.rfsentinel.app.util.HwLogs.sdr.log("%04x:%04x ($deviceLabel) plugged in - asking for USB access".format(d.vendorId, d.productId))
             status = if (resetting) "$resetSays - allow USB access on the prompt to reconnect"
-                else "$deviceLabel found - allow USB access on the prompt; if it lists apps, pick RF Sentinel › Always so it reconnects by itself"
+                else "$deviceLabel found - allow USB access on the prompt; if it lists apps, pick ESMER TRAFFIC › Always so it reconnects by itself"
             if (!ask) return
             val pi = PendingIntent.getBroadcast(context, 2, Intent(ACTION_PERMISSION).setPackage(context.packageName), PendingIntent.FLAG_MUTABLE)
             runCatching { mgr.requestPermission(d, pi) }

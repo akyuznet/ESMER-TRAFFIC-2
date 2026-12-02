@@ -23,7 +23,7 @@ object CameraQuestion {
         }
         MaterialAlertDialogBuilder(activity)
             .setTitle("Load camera locations?")
-            .setMessage("RF Sentinel can download the plate-reader, speed and red-light cameras mapped in OpenStreetMap " +
+            .setMessage("ESMER TRAFFIC can download the plate-reader, speed and red-light cameras mapped in OpenStreetMap " +
                 "for the area the map shows and the route you drive, to warn you before them. OpenStreetMap's servers " +
                 "see your IP address and that area; nothing about your scans is sent.\n\nWithout it, nothing is " +
                 "downloaded on its own.\n\nYou can change this any time in Settings.")
