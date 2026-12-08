@@ -80,6 +80,7 @@ class MainPanes(private val activity: AppCompatActivity, private val b: Activity
         val (accent, _) = ChipStyle.accent(activity)
         mapBorder.setStroke((2 * density).toInt(), accent)
         radarBorder.setStroke(if (several) (2 * density).toInt() else 0, accent)
+        borderShown = null
         b.radarPane.clipToOutline = several
         // Thin in the layout to leave room for the panes; the touch area reaches over their edges, above them.
         val handle = (24 * density).toInt()
@@ -193,7 +194,14 @@ class MainPanes(private val activity: AppCompatActivity, private val b: Activity
     fun update(alertColor: Int?) {
         val accent = ChipStyle.accent(activity).first
         val width = ((if (alertColor != null) 3 else 2) * density).toInt()
+        // Only when it changes: a stroke set again, even the same one, redraws the pane (every second, for nothing).
+        val shown = width to (alertColor ?: accent)
+        if (shown == borderShown) return
+        borderShown = shown
         mapBorder.setStroke(width, alertColor ?: accent)
         if (panes.size > 1) radarBorder.setStroke(width, alertColor ?: accent)
     }
+
+    /** The frames' width and colour as [update] last set them; null after the layout set its own. */
+    private var borderShown: Pair<Int, Int>? = null
 }

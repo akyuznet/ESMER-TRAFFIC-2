@@ -5,8 +5,10 @@ package com.rfsentinel.app.ui
  * [RINGS] yellow rings, evenly spaced in time, each growing from the icon outwards and fading as it goes.
  */
 object Ripple {
-    const val RINGS = 3
+    const val RINGS = 2
     const val PERIOD_MS = 2_000L
+    /** Between two frames of the waves on the phone map: about 15 a second (each frame redraws the whole map). */
+    const val FRAME_MS = 66L
     /** Ring sizes, in dp: from just around the icon to well beyond it. */
     const val FROM_DP = 12f
     const val TO_DP = 112f

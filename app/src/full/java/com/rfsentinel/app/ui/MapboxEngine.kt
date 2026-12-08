@@ -104,7 +104,12 @@ internal class MapboxEngine(private val context: Context) : MapEngine {
 
     override fun onCreate(state: Bundle?) {}
     override fun onStart() { if (!destroyed) view.onStart() }
-    override fun onResume() { if (!destroyed) view.onResume() }
+    override fun onResume() {
+        if (destroyed) return
+        view.onResume()
+        view.setMaximumFps(com.rfsentinel.app.util.Prefs.mapMaxFps(context)) // Settings > Map > Map frame rate
+        live()?.let { show3d(it) } // Settings > Map > 3D buildings, changed while the map was behind Settings
+    }
     override fun onPause() {}
     override fun onStop() { if (!destroyed) view.onStop() }
     override fun onLowMemory() { if (!destroyed) view.onLowMemory() }
@@ -178,12 +183,20 @@ internal class MapboxEngine(private val context: Context) : MapEngine {
             if (destroyed) return@loadStyle
             style = s
             lightPreset(s)
+            show3d(s)
             loaded(true)
         }
     }
 
     private fun lightPreset(s: Style) {
         runCatching { s.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf(if (dark) "night" else "day")) }
+    }
+
+    /** Settings > Map > 3D buildings: the Standard map's 3D buildings, landmarks and trees, on or off (no reload; flat outlines stay). */
+    private fun show3d(s: Style) {
+        val on = Value.valueOf(com.rfsentinel.app.util.Prefs.map3dBuildings(context))
+        for (name in listOf("show3dObjects", "show3dBuildings", "show3dLandmarks", "show3dTrees"))
+            runCatching { s.setStyleImportConfigProperty("basemap", name, on) } // a name this map version lacks is skipped
     }
 
     private fun live(): Style? = style?.takeIf { !destroyed && it.isValid() }

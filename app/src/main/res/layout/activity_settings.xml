@@ -787,6 +787,11 @@
                 android:valueFrom="0"
                 android:valueTo="60" />
 
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                style="@style/SettingsControl"
+                android:id="@+id/map3dBuildingsSwitch"
+                android:text="3D buildings" />
+
             <TextView style="@style/SettingsLabel" android:text="Position marker" />
 
             <com.google.android.material.button.MaterialButton

@@ -106,7 +106,8 @@ class StatusPanel(private val context: Context) {
      */
     fun update(running: Boolean, warning: String?, hardware: List<Hardware>, onWarningTap: (() -> Unit)? = null, gpsLine: CharSequence? = null) {
         gps.visibility = if (gpsLine == null) View.GONE else View.VISIBLE
-        gps.text = gpsLine
+        // Nothing shown and nothing to show: no text set (it would lay the screen out again every second).
+        if (gpsLine != null || gps.text.isNotEmpty()) gps.text = gpsLine
         val grey = (ChipStyle.onSurface(context) and 0x00FFFFFF) or 0x99000000.toInt()
         // Idle needs no note here: the Start button says it.
         val shown = if (!running || warning == hiddenWarning) null else warning?.let { "⚠ $it" }

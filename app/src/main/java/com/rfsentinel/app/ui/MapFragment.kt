@@ -70,6 +70,25 @@ class MapFragment : Fragment() {
     companion object {
         /** Heading up turns the map only above this speed (~5 km/h): stopped, GPS bearing is noise. */
         const val HEADING_MIN_SPEED_MS = 1.4f
+        /** Parked: fixes slower than this and closer than [PARKED_JITTER_M] to the last one drawn are GPS wander, not driving. */
+        /**
+         * The speed's zoom re-aims the camera only for a change of more than [ZOOM_REAIM_STEP] levels, and not within
+         * [ZOOM_REAIM_GAP_MS] of the last time: each re-aim starts several camera animations on the main thread.
+         */
+        internal const val ZOOM_REAIM_STEP = 0.25
+        internal const val ZOOM_REAIM_GAP_MS = 3_000L
+        internal fun reaimZoom(target: Double, last: Double, sinceLastMs: Long): Boolean =
+            kotlin.math.abs(target - last) > ZOOM_REAIM_STEP && sinceLastMs >= ZOOM_REAIM_GAP_MS
+        internal const val PARKED_SPEED_MS = 1.0f
+        internal const val PARKED_JITTER_M = 5f
+
+        /**
+         * A fix to leave off the map: you're standing still (no speed, or under [PARKED_SPEED_MS]) and it is under
+         * [PARKED_JITTER_M] from the last fix the map drew. Drawn, each one moved the arrow and the camera, so a parked
+         * map never stopped redrawing.
+         */
+        internal fun parkedJitter(speedMs: Float?, movedM: Float?): Boolean =
+            movedM != null && movedM < PARKED_JITTER_M && (speedMs == null || speedMs < PARKED_SPEED_MS)
         const val EXTRA_TRIP_ID = "trip_id"
         /** Open the map centred here (e.g. a cell tower), without following your position. */
         const val EXTRA_CENTER_LAT = "center_lat"
@@ -186,6 +205,8 @@ class MapFragment : Fragment() {
     private var rf: RfMap? = null
     private val map: MapEngine? get() = rf?.map
     private var lastFix: Location? = null
+    /** The last fix the map's arrow was moved to ([parkedJitter] leaves out the ones that only wander). */
+    private var drawnFix: Location? = null
     private var smoothKmh = -1f
     private var stopObservingBulk: (() -> Unit)? = null
     private val dateFmt = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -450,6 +471,7 @@ class MapFragment : Fragment() {
         binding.osmCredit.setTextColor(if (dark) 0xFFDDDDDD.toInt() else 0xFF333333.toInt())
         r.loadStyle(dark) {
             if (!alive) return@loadStyle
+            rippleVersion = -1 // the new style has no waves yet
             r.safe("location") { startLocation() }
             if (tripId != null) loadTrip() else renderLive()
             r.safe("static") { r.maybeRedrawStatic(force = true) }
@@ -679,6 +701,7 @@ class MapFragment : Fragment() {
         }
         binding.recordFab.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
         binding.recordFab.imageTintList = android.content.res.ColorStateList.valueOf(onAccent)
+        binding.recordButton.setTag(com.rfsentinel.app.R.id.visual_chip_color, null) // renderLive styles it again (red while recording)
         binding.statusText.textSize = 12f
         // On a narrower screen the row of round buttons would run into the compass and follow buttons at the right.
         val relayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSideButtonsSoon() }
@@ -1060,6 +1083,9 @@ class MapFragment : Fragment() {
             com.rfsentinel.app.nav.SpeedLimits.Live.onFix(fix.latitude, fix.longitude, fix.speed)
         updateGauge()
         val m = map?.takeIf { it.puckOn } ?: return
+        // Parked: GPS wander of a few metres leaves the map still (and idle) instead of nudging it every second.
+        if (parkedJitter(if (fix.hasSpeed()) fix.speed else null, drawnFix?.distanceTo(fix))) return
+        drawnFix = fix
         m.pushFix(steady(onRoute(fix)))
         val kmh = if (fix.hasSpeed()) fix.speed * 3.6f else 0f
         val before = smoothKmh
@@ -1074,8 +1100,9 @@ class MapFragment : Fragment() {
         val drives = is3d() || (tripId == null && Prefs.mapHeadingUp(act))
         // Zoom in as a turn comes up while guided, out again after it (the speed's own zoom otherwise).
         val target = (if (drives) zoomFor(smoothKmh, base) else base) + turnBoost()
-        val moved = kotlin.math.abs(target - lastZoomTarget) > 0.1
-        if ((drives && before < 0f) || (moved && (drives || Navigator.active))) { lastZoomTarget = target; applyMode(animate = true) }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val moved = reaimZoom(target, lastZoomTarget, now - zoomAimedAt)
+        if ((drives && before < 0f) || (moved && (drives || Navigator.active))) { lastZoomTarget = target; zoomAimedAt = now; applyMode(animate = true) }
     }
 
     private var snapState: com.rfsentinel.app.nav.RouteProgress.State? = null
@@ -1103,6 +1130,7 @@ class MapFragment : Fragment() {
         return if (Navigator.active) NavCamera.turnBoost(s.toManeuverM, smoothKmh.coerceAtLeast(0f)) else 0.0
     }
     private var lastZoomTarget = 0.0
+    private var zoomAimedAt = 0L
 
     // ---- Battery: the map's own GPS ---------------------------------------------------------------------
 
@@ -1113,28 +1141,28 @@ class MapFragment : Fragment() {
      */
     private var listening = false
 
-    /** Waves around upcoming alerts ([com.rfsentinel.app.alpr.UpcomingAlerts]): about 30 frames a second while there are any. */
+    /** Waves around upcoming alerts ([com.rfsentinel.app.alpr.UpcomingAlerts]): about 15 frames a second while there are any. */
     private val ripples = android.os.Handler(android.os.Looper.getMainLooper())
+    /** The alerts last sent to the map; -1: none yet, or a new style that has no data (sent again). */
     private var rippleVersion = -1
-    private var rippleDrawnAt = 0L
     private var schoolDrawnAt = 0L
     private val rippleFrame = object : Runnable {
         override fun run() {
-            val spots = com.rfsentinel.app.alpr.UpcomingAlerts.current()
-            val version = com.rfsentinel.app.alpr.UpcomingAlerts.version
+            // Settings > Map > Alert ripples off: the map gets none (and clears any it had).
+            val on = Prefs.mapRipples(act)
+            val spots = if (on) com.rfsentinel.app.alpr.UpcomingAlerts.current() else emptyList()
+            val version = if (on) com.rfsentinel.app.alpr.UpcomingAlerts.version else -2
             val now = android.os.SystemClock.uptimeMillis()
             rf?.let { r ->
                 r.safe("ripples") {
-                    // Again every second too: a new map style (night, day) starts with no data.
-                    if (version != rippleVersion || now - rippleDrawnAt > 1_000) {
-                        r.drawRipples(spots); rippleVersion = version; rippleDrawnAt = now
-                    }
+                    // Only when they change (a new map style resets rippleVersion: it starts with no data).
+                    if (version != rippleVersion && r.drawRipples(spots)) rippleVersion = version
                     if (spots.isNotEmpty()) r.animateRipples(now)
                     // School zones start and stop on the clock.
                     if (now - schoolDrawnAt > 30_000) { schoolDrawnAt = now; r.drawSchoolZones() }
                 }
             }
-            if (alive) ripples.postDelayed(this, if (spots.isNotEmpty()) 33L else 500L)
+            if (alive) ripples.postDelayed(this, if (spots.isNotEmpty()) Ripple.FRAME_MS else 500L)
         }
     }
     private val mapGpsListener: (Location) -> Unit = { fix -> rf?.safe("fix") { onFix(fix) } ?: onFix(fix) }
@@ -1459,17 +1487,23 @@ class MapFragment : Fragment() {
     private fun renderLive() {
         if (!alive || tripId != null) return
         val recording = TripRecorder.isRecording
-        binding.recordButton.text = if (recording) "Stop recording" else "Record trace"
         val (accent, onAccent) = ChipStyle.accent(act)
-        binding.recordButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (recording) 0xFFB3261E.toInt() else accent)
-        val recordFg = if (recording) 0xFFFFFFFF.toInt() else onAccent
-        binding.recordButton.setTextColor(recordFg)
-        binding.recordButton.iconTint = android.content.res.ColorStateList.valueOf(recordFg)
-        // Embedded: the round record button, red with a stop square while recording.
-        binding.recordFab.backgroundTintList = android.content.res.ColorStateList.valueOf(if (recording) 0xFFB3261E.toInt() else accent)
-        binding.recordFab.imageTintList = android.content.res.ColorStateList.valueOf(recordFg)
-        binding.recordFab.setImageResource(if (recording) com.rfsentinel.app.R.drawable.ic_car_stop else com.rfsentinel.app.R.drawable.ic_record)
-        binding.recordFab.contentDescription = if (recording) "Stop recording" else "Record trace"
+        // Every 3 s, mostly with nothing new: the buttons are restyled only when recording or the theme changed
+        // (each tint set again redraws the screen).
+        val recordKey = Triple(recording, accent, onAccent)
+        if (binding.recordButton.getTag(com.rfsentinel.app.R.id.visual_chip_color) != recordKey) {
+            binding.recordButton.setTag(com.rfsentinel.app.R.id.visual_chip_color, recordKey)
+            binding.recordButton.text = if (recording) "Stop recording" else "Record trace"
+            binding.recordButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (recording) 0xFFB3261E.toInt() else accent)
+            val recordFg = if (recording) 0xFFFFFFFF.toInt() else onAccent
+            binding.recordButton.setTextColor(recordFg)
+            binding.recordButton.iconTint = android.content.res.ColorStateList.valueOf(recordFg)
+            // Embedded: the round record button, red with a stop square while recording.
+            binding.recordFab.backgroundTintList = android.content.res.ColorStateList.valueOf(if (recording) 0xFFB3261E.toInt() else accent)
+            binding.recordFab.imageTintList = android.content.res.ColorStateList.valueOf(recordFg)
+            binding.recordFab.setImageResource(if (recording) com.rfsentinel.app.R.drawable.ic_car_stop else com.rfsentinel.app.R.drawable.ic_record)
+            binding.recordFab.contentDescription = if (recording) "Stop recording" else "Record trace"
+        }
 
         // Includes devices from a scan that just stopped: the registry drops them after 3 minutes.
         val devices = DeviceRegistry.snapshot()
@@ -1513,9 +1547,11 @@ class MapFragment : Fragment() {
         val offlineGps = if (ScanForegroundService.isRunning) GpsDot.offlineLine(act) else null
         val lines = listOfNotNull(status, offlineGps, cctv?.let { if (embedded) shortCctv(it) else it })
         val text = lines.joinToString("\n")
-        binding.statusText.text = text
-        binding.statusText.maxLines = if (embedded) lines.size.coerceAtLeast(1) else Int.MAX_VALUE
-        binding.statusText.ellipsize = if (embedded) android.text.TextUtils.TruncateAt.END else null
+        VisualMode.text(binding.statusText, text)
+        val maxLines = if (embedded) lines.size.coerceAtLeast(1) else Int.MAX_VALUE
+        if (binding.statusText.maxLines != maxLines) binding.statusText.maxLines = maxLines
+        val ellipsize = if (embedded) android.text.TextUtils.TruncateAt.END else null
+        if (binding.statusText.ellipsize != ellipsize) binding.statusText.ellipsize = ellipsize
         // A small pane dragged very short: the round buttons stay usable, the status line gives way.
         val noRoom = embedded && rowCrowdsStatus(lines.size)
         binding.statusText.visibility = if (text.isEmpty() || noRoom || (immersive && !Navigator.active)) View.GONE else View.VISIBLE
@@ -1525,7 +1561,11 @@ class MapFragment : Fragment() {
         binding.statusText.setPaddingRelative(binding.statusText.paddingStart, binding.statusText.paddingTop,
             ((if (dismissable) 48 else 12) * resources.displayMetrics.density).toInt(), binding.statusText.paddingBottom)
         updateGauge()
-        binding.statusText.background.mutate().setTint(if (showRec) 0xFFB3261E.toInt() else 0xCC0B5C63.toInt())
+        val statusTint = if (showRec) 0xFFB3261E.toInt() else 0xCC0B5C63.toInt()
+        if (binding.statusText.getTag(com.rfsentinel.app.R.id.visual_chip_color) != statusTint) {
+            binding.statusText.setTag(com.rfsentinel.app.R.id.visual_chip_color, statusTint)
+            binding.statusText.background.mutate().setTint(statusTint)
+        }
     }
 
     private fun toggleRecording() {

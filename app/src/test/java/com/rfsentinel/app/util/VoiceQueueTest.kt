@@ -9,6 +9,27 @@ import org.junit.Test
 class VoiceQueueTest {
 
     @Test
+    fun theAlertsVolumeIsKeptAndAMergedAnnouncementTakesTheLoudest() {
+        val q = VoiceQueue()
+        q.add("Drone overhead", VoiceQueue.PROBABLE, 0, volume = 0.4f)
+        assertEquals(0.4f, q.next(100)!!.volume, 0f)
+        // The same words about two things: one announcement, as loud as the louder of them.
+        q.add("Router nearby", VoiceQueue.WEAK, 1_000, key = "a", volume = 0.3f)
+        q.add("Router nearby", VoiceQueue.WEAK, 1_100, key = "b", volume = 0.5f)
+        assertEquals(0.5f, q.next(1_200)!!.volume, 0f)
+        // A pile-up of a critical and two normal alerts: "3 alerts", at the critical level.
+        q.add("Flock camera", VoiceQueue.STRONG, 2_000, volume = 1f)
+        q.add("Body cam", VoiceQueue.PROBABLE, 2_000, volume = 0.3f)
+        q.add("Smart glasses", VoiceQueue.WEAK, 2_000, volume = 0.3f)
+        val merged = q.next(2_100)!!
+        assertTrue(merged.text.startsWith("3 alerts"))
+        assertEquals(1f, merged.volume, 0f)
+        // Driving directions aren't alerts: full volume.
+        q.addNav("Turn left", 3_000)
+        assertEquals(1f, q.next(3_100)!!.volume, 0f)
+    }
+
+    @Test
     fun mostUrgentFirstThenOldest() {
         val q = VoiceQueue()
         q.add("Drone overhead", VoiceQueue.PROBABLE, 0)

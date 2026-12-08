@@ -21,7 +21,7 @@ internal class RippleOverlay(private val px: Float) : Overlay() {
 
     override fun draw(canvas: Canvas, mapView: MapView, shadow: Boolean) {
         if (shadow) return
-        val spots = UpcomingAlerts.current()
+        val spots = if (com.rfsentinel.app.util.Prefs.mapRipples(mapView.context)) UpcomingAlerts.current() else emptyList()
         drewLast = spots.isNotEmpty()
         if (spots.isEmpty()) return
         val now = SystemClock.uptimeMillis()

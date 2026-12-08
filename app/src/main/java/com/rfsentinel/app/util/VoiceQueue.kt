@@ -13,8 +13,10 @@ class VoiceQueue(
     /**
      * [nav]: a driving direction - never merged into "3 alerts", never dropped as a repeat.
      * [key]: what it is about; the same key isn't said twice in a row (the words themselves unless given).
+     * [volume]: how loud, 0..1 (the normal or critical alerts volume); an announcement merged from several takes the loudest.
      */
-    data class Item(val text: String, val priority: Int, val time: Long, val nav: Boolean = false, val key: String = text)
+    data class Item(val text: String, val priority: Int, val time: Long, val nav: Boolean = false, val key: String = text,
+                    val volume: Float = 1f)
 
     companion object {
         const val MAX_AGE_MS = 12_000L
@@ -48,11 +50,11 @@ class VoiceQueue(
      * Queues [text]; false when it's a repeat of something said (or waiting) recently. [key]: the thing it is
      * about, when the same words can be about two things (two patrol cars' routers on one network name).
      */
-    fun add(text: String, priority: Int, now: Long, key: String = text): Boolean {
+    fun add(text: String, priority: Int, now: Long, key: String = text, volume: Float = 1f): Boolean {
         val k = norm(key)
         if (waiting.any { norm(it.key) == k }) return false
         lastSaid[k]?.let { if (now - it < repeatGapMs) return false }
-        waiting += Item(text, priority, now, key = key)
+        waiting += Item(text, priority, now, key = key, volume = volume)
         return true
     }
 
@@ -82,7 +84,7 @@ class VoiceQueue(
             waiting.removeAll(same.toSet())
             same.forEach { lastSaid[norm(it.key)] = now }
             waiting += Item("${same.first().text.trim().trimEnd('.')}, ${same.size} of them", same.maxOf { it.priority },
-                same.minOf { it.time }, key = same.first().key)
+                same.minOf { it.time }, key = same.first().key, volume = same.maxOf { it.volume })
         }
         val ordered = waiting.sortedWith(compareByDescending<Item> { it.priority }.thenBy { it.time })
         val alerts = ordered.filter { !it.nav }
@@ -94,7 +96,7 @@ class VoiceQueue(
             val list = names.dropLast(1).joinToString(", ") + " and " + names.last() +
                 (if (more > 0) ", and $more more" else "")
             waiting.removeAll(alerts.toSet())
-            Item("${alerts.size} alerts: $list.", alerts.first().priority, now)
+            Item("${alerts.size} alerts: $list.", alerts.first().priority, now, volume = alerts.maxOf { it.volume })
                 .also { alerts.forEach { o -> lastSaid[norm(o.key)] = now } }
         } else {
             waiting.remove(ordered.first())

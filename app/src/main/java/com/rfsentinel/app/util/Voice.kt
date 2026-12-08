@@ -57,12 +57,15 @@ object Voice {
     /** The SDR is playing radio voice now (a walkie-talkie, a P25 call): alerts don't talk over it. */
     fun radioHeard() { radioAt = System.currentTimeMillis() }
 
-    /** Queues [text] with a [VoiceQueue] priority; it's spoken as soon as nothing more urgent is. */
-    fun say(context: Context, text: String, priority: Int, attrs: AudioAttributes, key: String = text) = main.post {
+    /**
+     * Queues [text] with a [VoiceQueue] priority; it's spoken as soon as nothing more urgent is. [volume]: 0..1, the
+     * normal or critical alerts volume (the loudness boost still comes on top).
+     */
+    fun say(context: Context, text: String, priority: Int, attrs: AudioAttributes, key: String = text, volume: Float = 1f) = main.post {
         app = context.applicationContext
         nextAttrs = attrs; alertAttrs = attrs
         val now = System.currentTimeMillis()
-        if (!queue.add(text, priority, now, key)) return@post
+        if (!queue.add(text, priority, now, key, volume)) return@post
         val current = speaking
         if (current != null && queue.preempts(priority, current.priority)) {
             tts?.stop() // onDone/onStop isn't guaranteed after stop(): move on ourselves
@@ -88,14 +91,14 @@ object Voice {
     }
 
     /** Says [text] right away, replacing anything queued (the Settings "Test voice" button). */
-    fun test(context: Context, text: String, attrs: AudioAttributes) = main.post {
+    fun test(context: Context, text: String, attrs: AudioAttributes, volume: Float = 1f) = main.post {
         app = context.applicationContext
         queue.clear()
         tts?.stop()
         done()
         nextAttrs = attrs; alertAttrs = attrs
         // Bypasses the repeat filter: the button can be pressed again and again.
-        pending = VoiceQueue.Item(text, VoiceQueue.FOLLOWING + 1, System.currentTimeMillis())
+        pending = VoiceQueue.Item(text, VoiceQueue.FOLLOWING + 1, System.currentTimeMillis(), volume = volume)
         pendingTries = 0
         pump()
     }
@@ -146,7 +149,7 @@ object Voice {
         engine.setPitch(Prefs.voicePitch(ctx))
         val session = if (boostFailed) null else boostedSession(ctx)
         val params = Bundle().apply {
-            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f)
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, item.volume.coerceIn(0f, 1f))
             session?.let { putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, it) }
         }
         val id = "rf-${System.nanoTime()}"

@@ -117,6 +117,7 @@ private const val SCHOOL_MIN_ZOOM = 12.0
         map.setStyle(dark) { fresh ->
             if (activity.isFinishing || activity.isDestroyed) return@setStyle
             if (fresh || !map.hasSource(DEVICES)) safe("style") {
+                sent.clear()
                 addImages()
                 addLayers(dark)
             } else safe("style") {
@@ -284,8 +285,19 @@ private const val SCHOOL_MIN_ZOOM = 12.0
 
     private fun ready() = map.styleLoaded
 
+    /**
+     * What each source was last given. The live layers are drawn again every few seconds, mostly with nothing new:
+     * the same data again made the engine rebuild the source and redraw the map, so a parked map never went idle.
+     * A new style starts with empty sources ([loadStyle]).
+     */
+    private val sent = HashMap<String, String>()
+
     private fun set(source: String, features: List<JSONObject>) {
-        map.setData(source, GeoJson.collection(features))
+        if (!ready()) return
+        val data = GeoJson.collection(features)
+        if (sent[source] == data) return
+        sent[source] = data
+        map.setData(source, data)
     }
 
     /** Devices (and their pinpoint circles); returns what was drawn. */
@@ -304,9 +316,10 @@ private const val SCHOOL_MIN_ZOOM = 12.0
     }
 
     /** The upcoming alerts' places (when they change); [animateRipples] moves the waves. */
-    fun drawRipples(spots: List<com.rfsentinel.app.alpr.UpcomingAlerts.Spot>) {
-        if (!ready()) return
+    fun drawRipples(spots: List<com.rfsentinel.app.alpr.UpcomingAlerts.Spot>): Boolean {
+        if (!ready()) return false
         set(RIPPLE, spots.map { GeoJson.feature(GeoJson.point(it.lat, it.lon)) })
+        return true
     }
 
     /** One frame of the waves. */

@@ -7,6 +7,8 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application>
+        <!-- Lets a profiler attached over adb (simpleperf, Android Studio) sample this release build; nothing else changes. -->
+        <profileable android:shell="true" />
         <!-- Optional: the app runs without ARCore; the camera view offers to install it. -->
         <meta-data android:name="com.google.ar.core" android:value="optional" />
         <activity

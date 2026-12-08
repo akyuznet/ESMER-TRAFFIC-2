@@ -80,7 +80,7 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
     private val rippleTick = object : Runnable {
         override fun run() {
             val m = map ?: return
-            val any = com.rfsentinel.app.alpr.UpcomingAlerts.current().isNotEmpty()
+            val any = com.rfsentinel.app.util.Prefs.mapRipples(carContext) && com.rfsentinel.app.alpr.UpcomingAlerts.current().isNotEmpty()
             if (any || ripples?.drewLast == true) m.invalidate()
             main.postDelayed(this, if (any) 50L else 500L)
         }

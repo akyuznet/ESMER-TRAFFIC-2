@@ -122,7 +122,12 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
 
     override fun onCreate(state: Bundle?) = view.onCreate(state)
     override fun onStart() = view.onStart()
-    override fun onResume() = view.onResume()
+    override fun onResume() {
+        view.onResume()
+        view.setMaximumFps(com.rfsentinel.app.util.Prefs.mapMaxFps(context)) // Settings > Map > Map frame rate
+        component()?.setMaxAnimationFps(com.rfsentinel.app.util.Prefs.mapMaxFps(context)) // the arrow and the camera following it too
+        map?.style?.takeIf { it.isFullyLoaded }?.let { show3d(it) } // Settings > Map > 3D buildings, changed meanwhile
+    }
     override fun onPause() = view.onPause()
     override fun onStop() = view.onStop()
     override fun onLowMemory() = view.onLowMemory()
@@ -156,10 +161,30 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
 
     // ---- style ----
 
+    /** The flat building layer's own last zoom, kept while [show3d] stretches it (a new style starts over). */
+    private var buildingFillMaxZoom: Float? = null
+
+    /**
+     * Settings > Map > 3D buildings: the day style's 3D buildings and the night map's own, shown or hidden. Hidden,
+     * the flat building outlines carry on at every zoom instead (the styles stop them where the 3D ones start).
+     */
+    private fun show3d(style: Style) {
+        val on = com.rfsentinel.app.util.Prefs.map3dBuildings(context)
+        val visibility = org.maplibre.android.style.layers.PropertyFactory.visibility(
+            if (on) org.maplibre.android.style.layers.Property.VISIBLE else org.maplibre.android.style.layers.Property.NONE)
+        for (id in listOf("building-3d", BUILDINGS)) style.getLayer(id)?.setProperties(visibility)
+        style.getLayer("building")?.let { flat ->
+            val own = buildingFillMaxZoom ?: flat.maxZoom.also { buildingFillMaxZoom = it }
+            flat.maxZoom = if (on) own else 24f
+        }
+    }
+
     override fun setStyle(dark: Boolean, loaded: (Boolean) -> Unit) {
         val m = map ?: return
         m.setStyle(Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE)) { style ->
             runCatching { if (dark) nightTweaks(style) else dayTweaks(style) }
+            buildingFillMaxZoom = null
+            runCatching { show3d(style) }
             addMarkerImage(style)
             loaded(true)
         }
@@ -405,6 +430,8 @@ internal class MapLibreEngine(private val context: Context) : MapEngine {
                 .build())
             lc.isLocationComponentEnabled = true
             lc.renderMode = RenderMode.GPS
+            // The arrow and the camera following it are animated on the main thread: no faster than the map draws.
+            lc.setMaxAnimationFps(com.rfsentinel.app.util.Prefs.mapMaxFps(context))
             lc.addOnCameraTrackingChangedListener(object : OnCameraTrackingChangedListener {
                 override fun onCameraTrackingDismissed() { onFollowDismissed?.invoke() }
                 override fun onCameraTrackingChanged(mode: Int) {}

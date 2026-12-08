@@ -141,6 +141,21 @@ object Prefs {
         runCatching { AlertVolume.valueOf(sp(context).getString("alert_volume", null)!!) }.getOrDefault(AlertVolume.NAVIGATION)
     fun setAlertVolume(context: Context, v: AlertVolume) = sp(context).edit { putString("alert_volume", v.name) }
 
+    /**
+     * How loud alerts play, in percent of the volume they follow ([AlertVolume] on the phone, the car's in the car):
+     * [MIN_ALERT_LEVEL]..100, 100 = full (as before these existed). Critical: Strong alerts, something following you and
+     * the close warning. Normal: every other alert, radar ticks, Locate beeps, Waze call-outs and spoken status. Each
+     * covers the alert sound and the alert voice; driving directions aren't alerts and stay at full.
+     */
+    fun alertLevelNormal(context: Context): Int = int(context, "alert_level_normal", 100).coerceIn(MIN_ALERT_LEVEL, 100)
+    fun setAlertLevelNormal(context: Context, percent: Int) = setInt(context, "alert_level_normal", percent.coerceIn(MIN_ALERT_LEVEL, 100))
+    fun alertLevelCritical(context: Context): Int = int(context, "alert_level_critical", 100).coerceIn(MIN_ALERT_LEVEL, 100)
+    fun setAlertLevelCritical(context: Context, percent: Int) = setInt(context, "alert_level_critical", percent.coerceIn(MIN_ALERT_LEVEL, 100))
+    const val MIN_ALERT_LEVEL = 10
+    /** The critical or normal alerts volume as a gain on the sound (0.1..1). */
+    fun alertGain(context: Context, critical: Boolean): Float =
+        (if (critical) alertLevelCritical(context) else alertLevelNormal(context)) / 100f
+
     /** How Locate leads you to a device: beeps, vibration taps, or both. */
     enum class LocateFeedback { BEEPS, VIBRATION, BOTH }
     fun locateFeedback(context: Context): LocateFeedback =
@@ -1178,6 +1193,23 @@ object Prefs {
     fun mapRecenterSec(context: Context): Int = int(context, "map_recenter_sec", 30).let { if (it in RECENTER_CHOICES) it else 30 }
     fun setMapRecenterSec(context: Context, sec: Int) = setInt(context, "map_recenter_sec", sec)
     val RECENTER_CHOICES = listOf(10, 30, 60, 120)
+    /**
+     * The most frames a second the maps draw (one of [MAP_FPS_CHOICES]). Fewer keeps a car head unit's CPU cooler: a map
+     * following you redraws all the time, and at the screen's full rate it took about a whole core on a BYD DiLink.
+     */
+    fun mapMaxFps(context: Context): Int = int(context, "map_max_fps", MAP_FPS_DEFAULT).let { if (it in MAP_FPS_CHOICES) it else MAP_FPS_DEFAULT }
+    fun setMapMaxFps(context: Context, fps: Int) = setInt(context, "map_max_fps", fps)
+    val MAP_FPS_CHOICES = listOf(60, 30, 20, 10)
+    /**
+     * 3D buildings on the map (Mapbox: also its 3D landmarks and trees). Off by default: they are the heaviest part of each frame
+     * of a tilted map, and a car head unit's CPU runs hot drawing them while you drive.
+     */
+    fun map3dBuildings(context: Context): Boolean = bool(context, "map_3d_buildings", false)
+    fun setMap3dBuildings(context: Context, value: Boolean) = setBool(context, "map_3d_buildings", value)
+    /** The yellow waves around a camera or report ahead that already warned (every map, Android Auto too). On by default. */
+    fun mapRipples(context: Context): Boolean = bool(context, "map_ripples", true)
+    fun setMapRipples(context: Context, value: Boolean) = setBool(context, "map_ripples", value)
+    const val MAP_FPS_DEFAULT = 30
 
     /** The speedometer in the corner of the live map: your speed, and the posted limit while it is known. */
     fun mapSpeedometer(context: Context): Boolean = bool(context, "map_speedometer", true)

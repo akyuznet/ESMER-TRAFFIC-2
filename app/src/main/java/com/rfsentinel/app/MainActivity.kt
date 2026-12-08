@@ -606,7 +606,9 @@ class MainActivity : AppCompatActivity() {
             running && (bluetoothOn() || demoMode) && hardware.size > 1 -> binding.statusText.setOnClickListener { hardwareOpen = !hardwareOpen; updateStatus() }
             else -> { binding.statusText.setOnClickListener(null); binding.statusText.isClickable = false }
         }
-        binding.statusText.minHeight = if (binding.statusText.hasOnClickListeners()) (48 * resources.displayMetrics.density).toInt() else 0
+        // This runs every second: what is already shown is not set again (each set lays out and redraws the screen).
+        val minHeight = if (binding.statusText.hasOnClickListeners()) (48 * resources.displayMetrics.density).toInt() else 0
+        if (binding.statusText.minHeight != minHeight) binding.statusText.minHeight = minHeight
         val line: CharSequence = when {
             !running -> "Idle. Tap Start to listen for nearby devices"
             locationOff -> "⚠ $LOCATION_OFF"
@@ -628,7 +630,8 @@ class MainActivity : AppCompatActivity() {
                 }
         }
         val gps = gpsInTitleBar(if (running && !locationOff) com.rfsentinel.app.ui.GpsDot.text(this, demoMode) else null)
-        binding.statusText.text = if (gps != null) android.text.SpannableStringBuilder(gps).append(" · ").append(line) else line
+        if (gps != null) binding.statusText.text = android.text.SpannableStringBuilder(gps).append(" · ").append(line)
+        else com.rfsentinel.app.ui.VisualMode.text(binding.statusText, line)
     }
 
     /** Tapping the Meshtastic node's card ("not paired - tap here to pair"): Android's pairing PIN box, from the screen on top. */
@@ -1033,7 +1036,7 @@ class MainActivity : AppCompatActivity() {
             if (filter != com.rfsentinel.app.ui.DeviceFilter.ALL && all.isNotEmpty()) View.VISIBLE else View.GONE
         // Not scanning: the Start button right under the note, where the eyes are.
         binding.emptyStartButton.visibility = if (all.isEmpty() && !ScanForegroundService.isRunning) View.VISIBLE else View.GONE
-        binding.emptyText.text = when {
+        com.rfsentinel.app.ui.VisualMode.text(binding.emptyText, when {
             all.isEmpty() && !ScanForegroundService.isRunning -> "Not scanning."
             all.isEmpty() -> "Listening... no devices heard yet."
             filter == com.rfsentinel.app.ui.DeviceFilter.WAZE ->
@@ -1047,7 +1050,7 @@ class MainActivity : AppCompatActivity() {
             filter == com.rfsentinel.app.ui.DeviceFilter.CELLS ->
                 "No cell towers yet. They're read every 15 s while scanning\n(needs Fake cell tower signs on in Settings › What to detect)."
             else -> "No devices match this filter."
-        }
+        })
     }
 
     /**
@@ -1575,8 +1578,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (ambient != null) {
-            banner.text = "⚠ ${ambient.label}"
-            banner.background.mutate().setTint(com.rfsentinel.app.ui.ThemeManager.ink(this, when {
+            showBanner("⚠ ${ambient.label}", com.rfsentinel.app.ui.ThemeManager.ink(this, when {
                 ambient.score >= 85 -> 0xFFB3261E.toInt()
                 ambient.score >= threshold -> 0xFFC8431A.toInt()
                 else -> WEAK_COLOR
@@ -1598,10 +1600,20 @@ class MainActivity : AppCompatActivity() {
             top.best!!.confidence >= Prefs.alertThreshold(this, top.best!!.category) -> 0xFFC8431A.toInt() to "Probable match nearby: ${top.best!!.label}"
             else -> WEAK_COLOR to "Weak match only (verify): ${top.best!!.label}"
         }
-        banner.text = if (flagged.size > 1 && following == null) "$text  (+${flagged.size - 1} more)" else text
-        banner.background.mutate().setTint(com.rfsentinel.app.ui.ThemeManager.ink(this, color))
+        showBanner(if (flagged.size > 1 && following == null) "$text  (+${flagged.size - 1} more)" else text,
+            com.rfsentinel.app.ui.ThemeManager.ink(this, color))
         slimBanner(top == null && following == null)
         showBannerClose(true)
+    }
+
+    /** The banner's colour as last set; null: not yet. */
+    private var bannerTint: Int? = null
+
+    /** The banner's text and colour, each only when it changes: this runs every second, and setting them redraws the screen. */
+    private fun showBanner(text: String, color: Int) {
+        val banner = binding.threatBanner
+        com.rfsentinel.app.ui.VisualMode.text(banner, text)
+        if (bannerTint != color) { bannerTint = color; banner.background.mutate().setTint(color) }
     }
 
     /** The X on the banner, with room kept for it at the end of the text. Alerts still sound and stay in the list. */

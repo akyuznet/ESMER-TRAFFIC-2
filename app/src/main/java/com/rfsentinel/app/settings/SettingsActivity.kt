@@ -1621,6 +1621,9 @@ class SettingsActivity : AppCompatActivity() {
         placeFields.forEach { (key, field) -> withUnit(field, PLACE_UNITS.getValue(key), PLACE_UNIT_WIDEST) }
         info(binding.mapProviderLabel, "OpenFreeMap: free and open, OpenStreetMap data.\n\nMapbox: Mapbox's Standard map with 3D buildings and day / night light. If Mapbox refuses the built-in token, add your own free one with Your Mapbox token.\n\nThe floating mini map and the Android Auto map always use OpenStreetMap maps.")
         info(binding.mapAutoRecenterSwitch, "While you drive, the map goes back to your position once you've left it alone for the time set under it (Re-center after).")
+        info(binding.map3dBuildingsSwitch, "Buildings drawn in 3D (on the Mapbox map, also landmarks and trees). Off, buildings stay as flat outlines " +
+            "and the map takes a lot less processor work while you drive, which keeps a car screen or a phone cooler. Roads, " +
+            "labels and cameras stay the same.")
         info(binding.mapSpeedometerSwitch, "Your speed and the posted limit in a corner of the map; your speed turns red over the limit.")
         info(binding.mapSpeedLimitLiveSwitch, "Shows the posted limit with no destination too, by asking the route server (Valhalla, OpenStreetMap data) about the road you're on. Your position is sent to it.")
         info(binding.autoCamerasSwitch, "Fetches the known cameras (OpenStreetMap) for the area the map shows, as you move it.")
@@ -1702,6 +1705,55 @@ class SettingsActivity : AppCompatActivity() {
         locateFeedbackLabel = label; locateFeedbackGroup = group
     }
     private val android.widget.RadioGroup.checkedIndex get() = indexOfChild(findViewById(checkedRadioButtonId))
+
+    /**
+     * Settings > Alerts > Normal / Critical alerts volume, under Alert volume: how loud alerts play, 10-100% of that
+     * volume ([Prefs.alertLevelNormal], [Prefs.alertLevelCritical]). Saved as it slides; letting go plays an alert at that
+     * level. In code: the settings layout's binding is at Java's 255-parameter limit, so it takes no more view ids.
+     */
+    private fun setupAlertLevels() {
+        val box = binding.alertVolumeGroup.parent as? android.view.ViewGroup ?: return
+        var at = box.indexOfChild(binding.alertVolumeGroup) + 1
+        fun add(critical: Boolean, name: String, spoken: String, help: String) {
+            val current = if (critical) Prefs.alertLevelCritical(this) else Prefs.alertLevelNormal(this)
+            fun labelText(percent: Int) = "$name: $percent%"
+            val label = TextView(this, null, 0, R.style.SettingsLabel).apply { text = labelText(current) }
+            val slider = com.google.android.material.slider.Slider(this).apply {
+                valueFrom = Prefs.MIN_ALERT_LEVEL.toFloat()
+                valueTo = 100f
+                stepSize = 10f
+                value = ((current + 5) / 10 * 10).coerceIn(Prefs.MIN_ALERT_LEVEL, 100).toFloat()
+                contentDescription = spoken
+                setLabelFormatter { it.toInt().toString() + "%" }
+                addOnChangeListener { _, v, fromUser ->
+                    label.text = labelText(v.toInt())
+                    if (!fromUser) return@addOnChangeListener
+                    if (critical) Prefs.setAlertLevelCritical(this@SettingsActivity, v.toInt())
+                    else Prefs.setAlertLevelNormal(this@SettingsActivity, v.toInt())
+                }
+                addOnSliderTouchListener(object : com.google.android.material.slider.Slider.OnSliderTouchListener {
+                    override fun onStartTrackingTouch(slider: com.google.android.material.slider.Slider) {}
+                    override fun onStopTrackingTouch(slider: com.google.android.material.slider.Slider) {
+                        com.rfsentinel.app.util.AlertPlayer.previewLevel(this@SettingsActivity, critical)
+                    }
+                })
+            }
+            box.addView(label, at++)
+            box.addView(slider, at++, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+            info(label, help)
+        }
+        val share = "as a share of the volume chosen under Alert volume (in the car, the car's volume). 100% is full; " +
+            "it can't play louder than that volume. "
+        add(false, "Normal alerts volume", "How loud normal alerts play, in percent",
+            "How loud normal alerts play, " + share + "Normal: Weak and Probable alerts, their sound and voice, and also " +
+            "radar-detector ticks, Locate beeps, Waze call-outs and spoken status such as 'GPS connected'. Driving " +
+            "directions aren't alerts and keep their own volume.\n\nLetting go of the slider plays a Probable alert at that level.")
+        add(true, "Critical alerts volume", "How loud critical alerts play, in percent",
+            "How loud critical alerts play, " + share + "Critical: Strong alerts (school zones and many camera alerts " +
+            "are always Strong), something following you, and the close-warning siren, their sound and voice." +
+            "\n\nLetting go of the slider plays a Strong alert at that level.")
+    }
 
     /**
      * Shows or hides a setting for the app's own reasons (a switch turned off, nothing to say...). It
@@ -2779,12 +2831,16 @@ class SettingsActivity : AppCompatActivity() {
         setupMapProvider()
         setupMapZoom()
         setupMapTilt()
+        setupMapFps()
+        binding.map3dBuildingsSwitch.isChecked = Prefs.map3dBuildings(this)
+        binding.map3dBuildingsSwitch.setOnCheckedChangeListener { _, on -> Prefs.setMap3dBuildings(this, on) }
         binding.mapMarkerButton.text = com.rfsentinel.app.ui.MarkerPicker.summary(this) + "  ▾"
         binding.mapMarkerButton.setOnClickListener {
             com.rfsentinel.app.ui.MarkerPicker.show(this) { binding.mapMarkerButton.text = com.rfsentinel.app.ui.MarkerPicker.summary(this) + "  ▾" }
         }
         binding.mapKnownCamerasSwitch.isChecked = Prefs.showKnownAlpr(this)
         binding.mapKnownCamerasSwitch.setOnCheckedChangeListener { _, on -> Prefs.setShowKnownAlpr(this, on) }
+        setupMapRipples()
         binding.mapAutoRecenterSwitch.isChecked = Prefs.mapAutoRecenter(this)
         binding.mapAutoRecenterSwitch.setOnCheckedChangeListener { _, on -> Prefs.setMapAutoRecenter(this, on); recenterDelay?.isEnabled = on }
         binding.mapSpeedometerSwitch.isChecked = Prefs.mapSpeedometer(this)
@@ -2839,6 +2895,33 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.setMap3dTilt(this, v.toDouble()); showMapTilt(v.toDouble())
         }
         refreshMapTilt()
+    }
+
+    /** Settings > Map > Map frame rate, under the 3D view angle: the most frames a second the maps draw. */
+    /** Built here, under the map's camera switch: the screen's layout has no room left for another view id. */
+    private fun setupMapRipples() {
+        val section = binding.sectionMap
+        var anchor: View = binding.mapKnownCamerasSwitch
+        while (anchor.parent !== section) anchor = anchor.parent as? View ?: return
+        val sw = SwitchMaterial(this).apply {
+            text = "Alert ripples"
+            bindLive(Prefs.mapRipples(this@SettingsActivity)) { Prefs.setMapRipples(this@SettingsActivity, it) }
+        }
+        section.addView(sw, section.indexOfChild(anchor) + 1)
+        info(sw, "Yellow waves around a camera or report ahead that has already warned you, until you pass it, on every " +
+            "map (Android Auto too). Off, the icon is still there and the map takes less processor work while you drive.")
+    }
+
+    private fun setupMapFps() {
+        val slider = binding.map3dTiltSlider
+        val section = slider.parent as? android.view.ViewGroup ?: return
+        val choices = Prefs.MAP_FPS_CHOICES
+        val row = choiceRow("Map frame rate", choices.map { "$it fps" }, choices.indexOf(Prefs.mapMaxFps(this))) {
+            Prefs.setMapMaxFps(this, choices[it])
+        }
+        section.addView(infoRow(row, "The most pictures a second the map draws while it moves. 30 is smooth enough for driving and " +
+            "uses about half the processor of 60, which keeps a car screen or a phone cooler. 20 saves more on slow car screens; " +
+            "10 saves the most, but the map and your arrow move in visible steps. 60 is the smoothest. Applies the next time the map opens.", "Map frame rate"), section.indexOfChild(slider) + 1)
     }
 
     /** The slider reaches as far as the chosen map tilts: 60° on OpenFreeMap, 85° on Mapbox. */
@@ -3640,6 +3723,7 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.setAlertVolume(this, Prefs.AlertVolume.entries[g.checkedIndex.coerceAtLeast(0)])
             com.rfsentinel.app.util.AlertPlayer.previewEffect(this, Prefs.detectorEffect(this))
         }
+        setupAlertLevels()
         binding.radarTopGroup.checkIndex(if (Prefs.radarNorthUp(this)) 1 else 0)
         binding.radarDotsGroup.checkIndex(if (Prefs.radarSpinDots(this)) 1 else 0)
         binding.radarNamesSwitch.isChecked = Prefs.radarNames(this)

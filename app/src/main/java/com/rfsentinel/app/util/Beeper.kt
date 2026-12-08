@@ -89,9 +89,14 @@ object Beeper {
 
     private val BRIGHT_PEAK = kotlin.math.tanh(2.5)
 
-    /** Plays [urgentAlarm] at full level, made louder still by [boostMb] millibels where the phone allows it. */
-    fun playUrgent(attributes: AudioAttributes, boostMb: Int = 900): Int =
-        playPcm(attributes, tonePcm(urgentAlarm, level = 0.98, bright = true), toneDurationMs(urgentAlarm), boostMb)
+    /**
+     * Plays [urgentAlarm] at full level, made louder still by [boostMb] millibels where the phone allows it. [gain] (0..1,
+     * the critical alerts volume) turns down the sound and the boost together: the boost's limiter would otherwise make
+     * up most of a cut in the sound alone.
+     */
+    fun playUrgent(attributes: AudioAttributes, boostMb: Int = 900, gain: Float = 1f): Int =
+        playPcm(attributes, tonePcm(urgentAlarm, level = 0.98, bright = true), toneDurationMs(urgentAlarm),
+            (boostMb * gain.coerceIn(0f, 1f)).toInt(), gain)
 
     /**
      * 16-bit mono PCM for a tone list, phase-continuous through each glide (pure; unit-tested). [bright] adds odd
@@ -184,11 +189,11 @@ object Beeper {
     /** Calm sounds peak lower than the beeps' 0.8. */
     private const val CALM_LEVEL = 0.6
 
-    fun playCalm(attributes: AudioAttributes, style: Int, following: Boolean = false): Int =
-        playPcm(attributes, calmPcm(style, following), calmDurationMs(style, following))
+    fun playCalm(attributes: AudioAttributes, style: Int, following: Boolean = false, gain: Float = 1f): Int =
+        playPcm(attributes, calmPcm(style, following), calmDurationMs(style, following), gain = gain)
 
-    fun playTones(attributes: AudioAttributes, tones: List<Tone>): Int =
-        playPcm(attributes, tonePcm(tones), toneDurationMs(tones))
+    fun playTones(attributes: AudioAttributes, tones: List<Tone>, gain: Float = 1f): Int =
+        playPcm(attributes, tonePcm(tones), toneDurationMs(tones), gain = gain)
 
     /** 16-bit mono PCM for a pattern (pure; unit-tested). */
     fun pcm(pattern: List<Pair<Int, Int>>): ShortArray {
@@ -207,11 +212,11 @@ object Beeper {
         return out
     }
 
-    /** Plays the pattern; returns how long it lasts (ms), or 0 if audio failed. */
-    fun play(attributes: AudioAttributes, pattern: List<Pair<Int, Int>>): Int =
-        playPcm(attributes, pcm(pattern), durationMs(pattern))
+    /** Plays the pattern at [gain] (0..1, the alerts volume); returns how long it lasts (ms), or 0 if audio failed. */
+    fun play(attributes: AudioAttributes, pattern: List<Pair<Int, Int>>, gain: Float = 1f): Int =
+        playPcm(attributes, pcm(pattern), durationMs(pattern), gain = gain)
 
-    private fun playPcm(attributes: AudioAttributes, data: ShortArray, ms: Int, boostMb: Int = 0): Int {
+    private fun playPcm(attributes: AudioAttributes, data: ShortArray, ms: Int, boostMb: Int = 0, gain: Float = 1f): Int {
         return try {
             val track = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
@@ -226,6 +231,8 @@ object Beeper {
                 .setBufferSizeInBytes(data.size * 2)
                 .build()
             track.write(data, 0, data.size)
+            // The normal or critical alerts volume (Settings › Alerts): a share of the volume this usage follows.
+            if (gain < 1f) track.setVolume(gain.coerceIn(0f, 1f))
             val louder = if (boostMb > 0) runCatching {
                 android.media.audiofx.LoudnessEnhancer(track.audioSessionId).apply { setTargetGain(boostMb); enabled = true }
             }.getOrNull() else null

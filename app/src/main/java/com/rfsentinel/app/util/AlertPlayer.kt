@@ -75,27 +75,14 @@ object AlertPlayer {
         val willSpeak = !muted && spoken != null && AlertKind.VOICE !in off && (Prefs.voiceEnabled(context) || (inCar && Prefs.carVoice(context)))
         var beepMs = 0
         val style = Prefs.alertSoundStyle(context)
+        // Settings › Alerts: the critical (Strong, following) or normal alerts volume, for the sound and the voice alike.
+        val gain = Prefs.alertGain(context, isCritical(tier, following))
         if (!muted && style != Beeper.STYLE_NONE && AlertKind.SOUND !in off && Prefs.soundEnabled(context) && (inCar || ringerAllowsSound(context))) {
             // Speech holds its own audio focus for exactly as long as it talks; this covers the beeps.
             val calm = style != Beeper.STYLE_CLASSIC
             val detector = !calm && Prefs.detectorSound(context)
             duckOthers(context, if (calm) Beeper.calmDurationMs(style, following) + 600L else if (detector) 4_500L else 2_500L)
-            // Our own beeps (1 weak, 2 probable, 3 strong, long-short-long following) at
-            // media volume, like Locate: the notification chime was too soft and too quiet.
-            val beeps = when (tier) { Tier.STRONG -> 3; Tier.MEDIUM -> 2; else -> 1 }
-            val attrs = toneAttributes(context, inCar)
-            beepMs = if (calm) Beeper.playCalm(attrs, style, following) else if (detector) {
-                val chosen = Prefs.detectorEffect(context)
-                val clip = SoundClips.Clip.effect(when {
-                    chosen != 0 -> chosen
-                    following -> 4
-                    beeps == 3 -> 1
-                    beeps == 2 -> 2
-                    else -> 3
-                })
-                SoundClips.play(context, attrs, clip).takeIf { it > 0 }
-                    ?: Beeper.playTones(attrs, Beeper.detectorAlert(if (following) 3 else beeps))
-            } else Beeper.play(attrs, Beeper.pattern(beeps, following))
+            beepMs = alertSound(context, toneAttributes(context, inCar), style, tier, following, gain)
             alertSoundUntil = System.currentTimeMillis() + beepMs
         }
         if (AlertKind.VIBRATE !in off && Prefs.vibrateEnabled(context)) {
@@ -117,10 +104,58 @@ object AlertPlayer {
                 else -> VoiceQueue.WEAK
             }
             // Speak after the beeps, not over them.
-            if (beepMs > 0) main.postDelayed({ Voice.say(app, spoken!!, priority, attrs, voiceKey ?: spoken) }, beepMs + 150L)
-            else Voice.say(app, spoken!!, priority, attrs, voiceKey ?: spoken)
+            if (beepMs > 0) main.postDelayed({ Voice.say(app, spoken!!, priority, attrs, voiceKey ?: spoken, gain) }, beepMs + 150L)
+            else Voice.say(app, spoken!!, priority, attrs, voiceKey ?: spoken, gain)
         }
     }
+
+    /**
+     * Alerts that play at the critical alerts volume (Settings › Alerts): Strong ones and something following you. The
+     * close warning ([urgent]) is critical too; every other alert plays at the normal alerts volume.
+     */
+    fun isCritical(tier: Tier, following: Boolean) = following || tier == Tier.STRONG
+
+    /**
+     * The alert sound for [tier] in [style] (not [Beeper.STYLE_NONE]) at [gain]: our own beeps (1 weak, 2 probable,
+     * 3 strong, long-short-long following), the radar-detector effect, or a calm sound - on the alert volume, like Locate:
+     * the notification chime was too soft and too quiet. Returns how long it plays (ms), 0 if it didn't.
+     */
+    private fun alertSound(context: Context, attrs: AudioAttributes, style: Int, tier: Tier, following: Boolean, gain: Float): Int {
+        if (style != Beeper.STYLE_CLASSIC) return Beeper.playCalm(attrs, style, following, gain)
+        val beeps = when (tier) { Tier.STRONG -> 3; Tier.MEDIUM -> 2; else -> 1 }
+        if (!Prefs.detectorSound(context)) return Beeper.play(attrs, Beeper.pattern(beeps, following), gain)
+        val chosen = Prefs.detectorEffect(context)
+        val clip = SoundClips.Clip.effect(when {
+            chosen != 0 -> chosen
+            following -> 4
+            beeps == 3 -> 1
+            beeps == 2 -> 2
+            else -> 3
+        })
+        return SoundClips.play(context, attrs, clip, gain).takeIf { it > 0 }
+            ?: Beeper.playTones(attrs, Beeper.detectorAlert(if (following) 3 else beeps), gain)
+    }
+
+    /**
+     * Settings › Alerts › Normal / Critical alerts volume, on letting go of the slider: a Probable (normal) or Strong
+     * (critical) alert in the chosen sound style at that level, then - with voice alerts on - a short phrase at that level.
+     * Plays whatever the mute and ringer, like the other Settings previews; the Alert sound switch off leaves only the voice.
+     */
+    fun previewLevel(context: Context, critical: Boolean) {
+        stopPreview(false)
+        val gain = Prefs.alertGain(context, critical)
+        val style = Prefs.alertSoundStyle(context)
+        val ms = if (style == Beeper.STYLE_NONE || !Prefs.soundEnabled(context)) 0
+            else alertSound(context, toneAttributes(context, false), style, if (critical) Tier.STRONG else Tier.MEDIUM, false, gain)
+        if (!Prefs.voiceEnabled(context)) return
+        val app = context.applicationContext
+        val attrs = alertSpeech(context)
+        val text = if (Prefs.shortVoice(context)) "Body cam" else "Axon body camera nearby."
+        levelVoice = Runnable { Voice.test(app, text, attrs, gain) }
+        main.postDelayed(levelVoice, if (ms > 0) ms + 150L else 0L)
+    }
+
+    private var levelVoice = Runnable { }
 
     /**
      * The close warning ([com.rfsentinel.app.limits.CloseWarning]): speeding a few seconds before a camera or a police
@@ -131,16 +166,18 @@ object AlertPlayer {
         val inCar = CarState.connected
         val muted = Prefs.alertsSilenced(context)
         var ms = 0
+        // Always critical: the critical alerts volume, for the siren and the voice.
+        val gain = Prefs.alertGain(context, critical = true)
         if (!muted && Prefs.soundEnabled(context) && (inCar || ringerAllowsSound(context))) {
             duckOthers(context, Beeper.toneDurationMs(Beeper.urgentAlarm) + 3_000L)
-            ms = Beeper.playUrgent(toneAttributes(context, inCar))
+            ms = Beeper.playUrgent(toneAttributes(context, inCar), gain = gain)
             alertSoundUntil = System.currentTimeMillis() + ms
         }
         if (Prefs.vibrateEnabled(context)) vibrate(context, longArrayOf(0, 450, 90, 450, 90, 450))
         if (!muted && (Prefs.voiceEnabled(context) || (inCar && Prefs.carVoice(context)))) {
             val app = context.applicationContext
             val attrs = alertSpeech(context)
-            main.postDelayed({ Voice.say(app, spoken, VoiceQueue.FOLLOWING, attrs, voiceKey) }, ms + 120L)
+            main.postDelayed({ Voice.say(app, spoken, VoiceQueue.FOLLOWING, attrs, voiceKey, gain) }, ms + 120L)
         }
     }
 
@@ -155,42 +192,49 @@ object AlertPlayer {
         // Never over an alert sound that is still playing.
         if (System.currentTimeMillis() < alertSoundUntil) return
         val attrs = toneAttributes(context, inCar)
-        if (Prefs.detectorSound(context)) detectorTick(context, attrs) else Beeper.play(attrs, listOf(70 to 0))
+        val gain = Prefs.alertGain(context, critical = false)
+        if (Prefs.detectorSound(context)) detectorTick(context, attrs, gain) else Beeper.play(attrs, listOf(70 to 0), gain)
     }
 
     /** The recorded detector pulse, or the synthesized chirp until the clips are loaded. */
-    private fun detectorTick(context: Context, attrs: AudioAttributes) {
+    private fun detectorTick(context: Context, attrs: AudioAttributes, gain: Float) {
         val tick = SoundClips.Clip.tick(Prefs.detectorEffect(context).takeIf { it != 0 } ?: 1)
-        if (SoundClips.play(context, attrs, tick) == 0) Beeper.playTones(attrs, Beeper.detectorTick)
+        if (SoundClips.play(context, attrs, tick, gain) == 0) Beeper.playTones(attrs, Beeper.detectorTick, gain)
     }
 
-    /** Settings preview of a detector effect (0 = the strong one), whatever the alert settings. */
+    /** Settings preview of a detector effect (0 = the strong one), whatever the alert settings, at the critical alerts volume. */
     fun previewEffect(context: Context, effect: Int) {
         main.removeCallbacks(retryPreview)
         val clip = SoundClips.Clip.effect(effect.takeIf { it != 0 } ?: 1)
         val attrs = toneAttributes(context, false)
-        if (SoundClips.playPreview(context, attrs, clip)) return
+        val gain = Prefs.alertGain(context, critical = true)
+        if (SoundClips.playPreview(context, attrs, clip, gain)) return
         // First use: the clips are still loading.
-        retryPreview = Runnable { SoundClips.playPreview(context, attrs, clip) }
+        retryPreview = Runnable { SoundClips.playPreview(context, attrs, clip, gain) }
         main.postDelayed(retryPreview, 250L)
     }
 
     private var retryPreview = Runnable { }
 
-    /** Settings > Alert sound style: plays a style as it would sound for a strong alert (classic: the current beeps or effect). */
+    /**
+     * Settings > Alert sound style: plays a style as it would sound for a strong alert (classic: the current beeps or
+     * effect), so at the critical alerts volume.
+     */
     fun previewStyle(context: Context, style: Int) {
         val attrs = toneAttributes(context, false)
+        val gain = Prefs.alertGain(context, critical = true)
         when (style) {
             Beeper.STYLE_NONE -> stopPreview(false)
             Beeper.STYLE_CLASSIC -> if (Prefs.detectorSound(context)) previewEffect(context, Prefs.detectorEffect(context))
-                else Beeper.play(attrs, Beeper.pattern(3, false))
-            else -> { stopPreview(false); Beeper.playCalm(attrs, style) }
+                else Beeper.play(attrs, Beeper.pattern(3, false), gain)
+            else -> { stopPreview(false); Beeper.playCalm(attrs, style, gain = gain) }
         }
     }
 
     /** Stops a Settings preview (an effect or the intro test). */
     fun stopPreview(stopIntro: Boolean) {
         main.removeCallbacks(retryPreview)
+        main.removeCallbacks(levelVoice)
         SoundClips.stopPreview()
         if (stopIntro) SoundClips.stopIntro()
     }
@@ -217,7 +261,8 @@ object AlertPlayer {
         val how = Prefs.locateFeedback(context)
         if (how != Prefs.LocateFeedback.VIBRATION) {
             val attrs = toneAttributes(context, false)
-            if (Prefs.detectorSound(context)) detectorTick(context, attrs) else Beeper.play(attrs, listOf(60 to 0))
+            val gain = Prefs.alertGain(context, critical = false)
+            if (Prefs.detectorSound(context)) detectorTick(context, attrs, gain) else Beeper.play(attrs, listOf(60 to 0), gain)
         }
         if (how != Prefs.LocateFeedback.BEEPS) Beeper.vibeTap(rssi).let { (ms, amp) ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) vibrator(context)?.vibrate(VibrationEffect.createOneShot(ms, amp))
@@ -228,7 +273,7 @@ object AlertPlayer {
     /** Locate: the device was just heard stronger than ever on this hunt ("warmer"): a short rising chirp and a tap (a double tap when silent). */
     fun locateWarmer(context: Context) {
         if (Prefs.locateFeedback(context) == Prefs.LocateFeedback.VIBRATION) { vibrate(context, longArrayOf(0, 25, 70, 25)); return }
-        Beeper.playTones(toneAttributes(context, false), listOf(Beeper.Tone(70, 2_100.0, 3_100.0)))
+        Beeper.playTones(toneAttributes(context, false), listOf(Beeper.Tone(70, 2_100.0, 3_100.0)), Prefs.alertGain(context, critical = false))
         vibrate(context, longArrayOf(0, 25))
     }
 
@@ -256,7 +301,7 @@ object AlertPlayer {
     /** A spoken navigation instruction (no beep, no vibration); silent when alerts are muted. */
     fun announce(context: Context, text: String) {
         if (Prefs.alertsSilenced(context)) return
-        Voice.say(context.applicationContext, text, VoiceQueue.STRONG, alertSpeech(context))
+        Voice.say(context.applicationContext, text, VoiceQueue.STRONG, alertSpeech(context), volume = Prefs.alertGain(context, critical = false))
     }
 
     /**
@@ -276,13 +321,13 @@ object AlertPlayer {
     fun callout(context: Context, text: String) {
         val inCar = CarState.connected
         if (Prefs.alertsSilenced(context) || !(Prefs.voiceEnabled(context) || (inCar && Prefs.carVoice(context)))) return
-        Voice.say(context.applicationContext, text, VoiceQueue.STRONG, alertSpeech(context))
+        Voice.say(context.applicationContext, text, VoiceQueue.STRONG, alertSpeech(context), volume = Prefs.alertGain(context, critical = false))
     }
 
-    /** The Settings "Test voice" button: speaks right away with the chosen voice and speed. */
+    /** The Settings "Test voice" button: speaks right away with the chosen voice and speed, at the normal alerts volume. */
     fun testVoice(context: Context, short: Boolean = Prefs.shortVoice(context)) {
         Voice.test(context.applicationContext, if (short) "Body cam" else "ESMER TRAFFIC voice alerts. Axon body camera nearby.",
-            alertSpeech(context))
+            alertSpeech(context), Prefs.alertGain(context, critical = false))
     }
 
     /**

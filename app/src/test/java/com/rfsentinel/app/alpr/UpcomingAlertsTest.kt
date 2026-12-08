@@ -43,7 +43,7 @@ class UpcomingAlertsTest {
     @Test
     fun ringsGrowAndFadeEvenlySpaced() {
         val phases = (0 until Ripple.RINGS).map { Ripple.phase(it, 0) }
-        assertEquals(listOf(0f, 1f / 3, 2f / 3).map { (it * 1000).toInt() }, phases.map { (it * 1000).toInt() })
+        assertEquals(listOf(0f, 1f / 2).map { (it * 1000).toInt() }, phases.map { (it * 1000).toInt() })
         assertTrue(Ripple.radiusDp(0.9f) > Ripple.radiusDp(0.1f))
         assertTrue(Ripple.edgeAlpha(0.9f) < Ripple.edgeAlpha(0.1f))
         assertEquals(0f, Ripple.fillAlpha(1f), 0.0001f)

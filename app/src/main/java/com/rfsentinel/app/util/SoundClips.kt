@@ -50,24 +50,26 @@ object SoundClips {
         Pool(p, Clip.entries.associateWith { p.load(app, it.res, 1) }, ready)
     }
 
-    /** Plays a clip; returns its length (ms), or 0 if it isn't loaded yet (caller falls back). */
+    /** Plays a clip at [gain] (0..1, the alerts volume); returns its length (ms), or 0 if it isn't loaded yet (caller falls back). */
     @Synchronized
-    fun play(context: Context, attributes: AudioAttributes, clip: Clip): Int {
+    fun play(context: Context, attributes: AudioAttributes, clip: Clip, gain: Float = 1f): Int {
         val p = pool(context, attributes)
         val id = p.ids[clip] ?: return 0
         if (id !in p.ready) return 0
-        return if (p.sound.play(id, 1f, 1f, 1, 0, 1f) != 0) clip.ms else 0
+        val v = gain.coerceIn(0f, 1f)
+        return if (p.sound.play(id, v, v, 1, 0, 1f) != 0) clip.ms else 0
     }
 
     /** A Settings preview: stops the previous preview first so two never overlap. */
     @Synchronized
-    fun playPreview(context: Context, attributes: AudioAttributes, clip: Clip): Boolean {
+    fun playPreview(context: Context, attributes: AudioAttributes, clip: Clip, gain: Float = 1f): Boolean {
         stopPreview()
         val p = pool(context, attributes)
         val id = p.ids[clip] ?: return false
         if (id !in p.ready) return false
         previewPool = p
-        previewStream = p.sound.play(id, 1f, 1f, 1, 0, 1f)
+        val v = gain.coerceIn(0f, 1f)
+        previewStream = p.sound.play(id, v, v, 1, 0, 1f)
         return previewStream != 0
     }
 
