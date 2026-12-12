@@ -10,15 +10,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * The main screen's status in the visual style: a warning chip while scanning when there is one, and the USB / ESP32
- * hardware. The hardware starts folded into one thin strip of chips (a coloured dot for its state and,
- * for the WiFi adapter and the RTL-SDR, its packets per second); tap the strip to unfold a card per
+ * The main screen's status in the visual style: a warning chip while scanning when there is one, and the RTL-SDR or
+ * HackRF. The hardware starts folded into one thin strip of chips (a coloured dot for its state and, for the RTL-SDR,
+ * its messages per second); tap the strip to unfold a card per
  * device with a line of its rate. ✕ hides the hardware until one of them changes state, and the warning until a new one.
- * The device counts are on the filter chips below.
  */
 class StatusPanel(private val context: Context) {
 
-    /** One line of hardware status ("USB WiFi (MT7612U) · live · …") with an optional per-second counter. */
+    /** One line of hardware status ("RTL-SDR · sweep · …") with an optional per-second counter. */
     class Hardware(val status: String, val counter: (() -> Long)? = null, val unit: String = "/s", val onDismiss: (() -> Unit)? = null,
                    val phase: (() -> Phase?)? = null, val onTap: (() -> Unit)? = null)
 
@@ -44,8 +43,6 @@ class StatusPanel(private val context: Context) {
     /** The warning hidden with its ✕; a different one shows again. */
     private var hiddenWarning: String? = null
     private var shownWarning: String? = null
-    /** Called after the warning's ✕, e.g. to forget the restarted-scan note everywhere. */
-    var onWarningHidden: (() -> Unit)? = null
     private val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val chipScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
     private val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -80,7 +77,7 @@ class StatusPanel(private val context: Context) {
         noteRow.addView(note, LinearLayout.LayoutParams(0, -2, 1f))
         noteRow.addView(noteHide)
         noteHide.setOnClickListener {
-            hiddenWarning = shownWarning; noteRow.visibility = View.GONE; onWarningHidden?.invoke()
+            hiddenWarning = shownWarning; noteRow.visibility = View.GONE
         }
         root.addView(gps, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (4 * dp).toInt() })
         root.addView(noteRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (4 * dp).toInt() })
@@ -201,7 +198,7 @@ class StatusPanel(private val context: Context) {
             addView(SparklineView(context), LinearLayout.LayoutParams((64 * dp).toInt(), (22 * dp).toInt()))
             addView(TextView(context).apply { textSize = 10f; alpha = 0.75f; gravity = Gravity.END })
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (8 * dp).toInt() })
-        // A notice that needs nothing done (an adapter without Bluetooth): its ✕ hides it for good.
+        // A notice that needs nothing done: its ✕ hides it for good.
         addView(iconButton("✕", "Don't show this again").apply { visibility = View.GONE })
     }
 
@@ -235,20 +232,14 @@ class StatusPanel(private val context: Context) {
         State.ERROR -> 0xFFD0503C.toInt()
         State.WAIT -> 0xFFE0A33A.toInt()
         State.LIVE -> 0xFF2E9E5B.toInt()
-        State.INFO -> 0xFF8A8F98.toInt()
     }
 
-    /** A card for [status] alone, no rate (another Sentinel's hardware on the Sentinel Link screen). */
-    fun cardFor(status: String): View = card().also { bind(it, Hardware(status), colorOf(status), null) }
-
-    enum class State { LIVE, WAIT, ERROR, INFO }
+    enum class State { LIVE, WAIT, ERROR }
 
     companion object {
         fun stateOf(s: String): State {
             val l = s.lowercase()
             return when {
-                // Not working, but nothing to fix: grey, not the green of a running adapter.
-                "has no bluetooth" in l -> State.INFO
                 listOf("error", "couldn't", "isn't supported", "didn't lock", "failed", "isn't the", "is off", "disconnected", "unplugged")
                     .any { it in l } -> State.ERROR
                 listOf("starting", "allow", "found", "needs", "learning", "connecting", "reconnecting", "setting up", "looking up", "tap ",
@@ -257,7 +248,7 @@ class StatusPanel(private val context: Context) {
             }
         }
 
-        /** "USB WiFi (MT7612U)" from "USB WiFi (MT7612U) · live · …", "OUI-SPY" from "OUI-SPY: connecting…". */
+        /** "RTL-SDR" from "RTL-SDR · sweep · …", "HackRF" from "HackRF: starting…". */
         fun name(s: String): String {
             val cut = listOf(" · ", ": ", " - ").mapNotNull { sep -> s.indexOf(sep).takeIf { it > 0 } }.minOrNull() ?: return s
             return s.substring(0, cut)

@@ -1,7 +1,7 @@
 package com.rfsentinel.app.online
 
 import android.content.Context
-import com.rfsentinel.app.util.DeviceHistoryImport
+import com.rfsentinel.app.util.LimitedStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -217,9 +217,9 @@ object RoadTiles {
         try {
             if (c.responseCode != 200) null
             else c.inputStream.use { s ->
-                val b = DeviceHistoryImport.Limited(s, MAX_TILE_BYTES).readBytes()
+                val b = LimitedStream(s, MAX_TILE_BYTES).readBytes()
                 // Served plain; gzip only if a server ever sends it without saying so.
-                if (b.size > 2 && b[0] == 0x1f.toByte() && b[1] == 0x8b.toByte()) DeviceHistoryImport.Limited(java.util.zip.GZIPInputStream(b.inputStream()), MAX_TILE_BYTES).readBytes() else b
+                if (b.size > 2 && b[0] == 0x1f.toByte() && b[1] == 0x8b.toByte()) LimitedStream(java.util.zip.GZIPInputStream(b.inputStream()), MAX_TILE_BYTES).readBytes() else b
             }
         } finally { c.disconnect() }
     }.getOrNull()

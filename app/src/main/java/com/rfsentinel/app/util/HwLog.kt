@@ -1,21 +1,21 @@
 package com.rfsentinel.app.util
 
 import android.content.Context
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import android.util.Log
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * One piece of hardware's log, for testers to export from Settings › External hardware: recent lines in memory and
+ * One piece of hardware's log, for testers to export from Settings › RTL-SDR radio: recent lines in memory and
  * files/[file] (the previous one kept as [file].1), so it survives a restart. Privacy-safe lines only: no nearby
- * device's address or name, no server name or IP address ([redact]).
+ * device's address or name.
  */
 class HwLog(val title: String, val file: String, private val maxBytes: Long = 1_000_000L) {
     private val lines = ArrayDeque<String>()
-    private val lastShape = ConcurrentHashMap<String, String>()
     /** Each line as it is logged (the SDR's go into traces and snapshots with time and position: [com.rfsentinel.app.service.SdrTrack]). */
     @Volatile var onLine: ((String) -> Unit)? = null
 
@@ -33,18 +33,6 @@ class HwLog(val title: String, val file: String, private val maxBytes: Long = 1_
             }
         }
         onLine?.let { runCatching { it(line) } }
-    }
-
-    /**
-     * A status line, once per change: numbers in it (counts, levels) don't count as a change, so a live count doesn't
-     * fill the log. An empty status logs "[who]: stopped" once.
-     */
-    fun logStatus(who: String, s: String) {
-        // "1 node" and "12 nodes" are the same status.
-        val shape = s.replace(Regex("\\d+(\\.\\d+)?"), "#").replace(Regex("(# \\w+?)s\\b"), "$1")
-        val before = lastShape.put(who, shape)
-        if (before == shape || (s.isEmpty() && before == null)) return
-        log(s.ifEmpty { "$who: stopped" })
     }
 
     /** The lines in memory (this run only). */
@@ -82,46 +70,55 @@ class HwLog(val title: String, val file: String, private val maxBytes: Long = 1_
         /** An error for a log: its type, message and where it happened. */
         fun describe(e: Throwable): String =
             "${e.javaClass.simpleName}: ${e.message}" + (e.stackTrace.firstOrNull()?.let { " (${it.fileName}:${it.lineNumber})" } ?: "")
-
-        /** [text] without a server's name or any IP address in it, for a log. */
-        fun redact(text: String, host: String?): String =
-            (if (host.isNullOrEmpty()) text else text.replace(host, "the server"))
-                .replace(Regex("\\b\\d{1,3}(\\.\\d{1,3}){3}\\b"), "an IP address")
-                .replace(Regex("\\[?[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){2,7}\\]?"), "an IP address")
     }
 }
 
 /** Each piece of hardware's own log. */
 object HwLogs {
-    // 4 MB a file: "Log everything" fills 1 MB in about 20 min of driving, this keeps a few hours.
-    val usbWifi = HwLog("USB WiFi adapter", "usbwifi.log", 4_000_000L)
-    val usbBt = HwLog("USB Bluetooth adapter", "usbbt.log")
     val sdr = HwLog("RTL-SDR / HackRF", "sdr.log")
-    val esp = HwLog("ESP32 board", "esp32.log")
-    val meshRadio = HwLog("Mesh radio (Meshtastic / MeshCore)", "meshradio.log")
-    val ouiSpy = HwLog("OUI-SPY over Bluetooth", "ouispy.log")
-    val meshNode = HwLog("Sentinel Link Meshtastic node", "meshnode.log")
-    val link = HwLog("Sentinel Link Bluetooth", "link.log")
-    val relay = HwLog("Sentinel Link internet relay", "relay.log")
-    val phone = HwLog("Phone Bluetooth and WiFi", "phone.log")
-    val all = listOf(phone, usbWifi, usbBt, sdr, esp, meshRadio, ouiSpy, meshNode, link, relay)
+    val all = listOf(sdr)
 
     /** [log]'s hardware status now, for its report. */
     fun status(log: HwLog): String = when (log) {
-        phone -> if (com.rfsentinel.app.service.ScanForegroundService.isRunning) "scanning" else ""
-        usbWifi -> com.rfsentinel.app.usb.UsbWifi.status
-        usbBt -> com.rfsentinel.app.usb.UsbBluetooth.status
         sdr -> com.rfsentinel.app.sdr.SdrRadio.status
-        esp -> com.rfsentinel.app.esp.EspBoards.status
-        meshRadio -> com.rfsentinel.app.esp.MeshBle.status
-        ouiSpy -> com.rfsentinel.app.esp.OuiSpyBle.status
-        meshNode -> com.rfsentinel.app.link.MeshNode.status
-        link -> com.rfsentinel.app.link.PhoneLink.status
-        relay -> com.rfsentinel.app.link.MqttRelay.safeStatus
         else -> ""
     }
 
-    /** [log] as Settings › Export a hardware log sends it, and adb reads it ([LogProvider]). */
+    /** [log] as Settings › Export the RTL-SDR log sends it, and adb reads it ([LogProvider]). */
     fun report(context: Context, log: HwLog): String =
-        log.report(context, status(log), if (log in listOf(usbWifi, usbBt, sdr, esp)) com.rfsentinel.app.usb.UsbWifi.usbDevices(context) else null)
+        log.report(context, status(log), if (log == sdr) usbDevices(context) else null)
+
+    /** The USB devices plugged in now, for a hardware log's export. No nearby devices' addresses or network names. */
+    private fun usbDevices(context: Context): String {
+        val mgr = context.applicationContext.getSystemService(UsbManager::class.java)
+        val devices = runCatching { mgr?.deviceList?.values?.toList() }.getOrNull().orEmpty()
+        val sb = StringBuilder("USB devices plugged in now:\n")
+        if (devices.isEmpty()) sb.append("  none\n")
+        for (d in devices) sb.append(describe(mgr, d))
+        return sb.toString()
+    }
+
+    private fun describe(mgr: UsbManager?, d: UsbDevice): String {
+        val sb = StringBuilder()
+        val what = if (com.rfsentinel.app.sdr.RtlSdr.isRtlSdr(d.vendorId, d.productId)) "RTL-SDR (radio activity detector)"
+            else if (com.rfsentinel.app.sdr.HackRf.isHackRf(d.vendorId, d.productId)) "HackRF (radio activity detector, receive only)"
+            else "not a supported radio"
+        val allowed = runCatching { mgr?.hasPermission(d) }.getOrNull() == true
+        // Names are only readable once USB access is allowed.
+        val name = listOfNotNull(runCatching { d.manufacturerName }.getOrNull(), runCatching { d.productName }.getOrNull())
+            .joinToString(" ").ifBlank { "(name shown once USB access is allowed)" }
+        sb.append("  %04x:%04x %s - %s - USB access %s\n".format(d.vendorId, d.productId, name, what,
+            if (allowed) "allowed" else "not allowed yet"))
+        for (i in 0 until d.interfaceCount) {
+            val intf = d.getInterface(i)
+            val eps = (0 until intf.endpointCount).joinToString(", ") { e ->
+                val ep = intf.getEndpoint(e)
+                val type = when (ep.type) { 0 -> "control"; 1 -> "iso"; 2 -> "bulk"; else -> "interrupt" }
+                val dir = if (ep.direction == android.hardware.usb.UsbConstants.USB_DIR_IN) "in" else "out"
+                "0x%02x %s %s %d".format(ep.address, type, dir, ep.maxPacketSize)
+            }
+            sb.append("    interface %d class %02x/%02x: %s\n".format(i, intf.interfaceClass, intf.interfaceSubclass, eps.ifBlank { "no endpoints" }))
+        }
+        return sb.toString()
+    }
 }

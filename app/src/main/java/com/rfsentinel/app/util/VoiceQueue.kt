@@ -89,7 +89,7 @@ class VoiceQueue(
         val ordered = waiting.sortedWith(compareByDescending<Item> { it.priority }.thenBy { it.time })
         val alerts = ordered.filter { !it.nav }
         val item = if (!ordered.first().nav && alerts.size >= MERGE_FROM && ordered.first().priority < FOLLOWING) {
-            // "3 alerts: Axon body camera nearby, Flock camera nearby and Drone overhead"
+            // "3 alerts: Speed camera ahead, Police reported ahead and School zone"
             // (driving directions waiting stay as they are, said after it.)
             val names = alerts.take(3).map { it.text.trim().trimEnd('.') }
             val more = alerts.size - names.size

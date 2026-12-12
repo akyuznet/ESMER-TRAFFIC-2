@@ -14,10 +14,6 @@ import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import com.rfsentinel.app.alpr.AlprStore
 import com.rfsentinel.app.alpr.KnownCamera
-import com.rfsentinel.app.data.WhitelistCache
-import com.rfsentinel.app.detect.Tier
-import com.rfsentinel.app.service.DeviceRegistry
-import com.rfsentinel.app.ui.DeviceColors
 import com.rfsentinel.app.ui.MapIcons
 import com.rfsentinel.app.util.Prefs
 import kotlinx.coroutines.CoroutineScope
@@ -34,9 +30,8 @@ import kotlin.math.ln
 
 /**
  * Draws RF Sentinel's own OpenStreetMap map on the car screen (Android Auto
- * "map with content", car API 7+): every device heard around you as a dot in
- * the list / radar colours, the known cameras, your position and, while
- * navigating, the route. The driver drags, flings and pinches it freely;
+ * "map with content", car API 7+): the known cameras, cell towers, school zones,
+ * your position and, while navigating, the route. The driver drags, flings and pinches it freely;
  * [following] keeps it centred on the car until they move it.
  *
  * The map is an ordinary osmdroid MapView shown on a virtual display that
@@ -49,20 +44,16 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
     private var map: MapView? = null
     // Marker groups belong to one MapView: osmdroid disables them when it's detached,
     // so each new car surface gets fresh ones.
-    private var devices = FolderOverlay()
     private var cameras = FolderOverlay()
     private var me = FolderOverlay()
     private var towers = FolderOverlay()
     /** NSW school zones, amber while running ([com.rfsentinel.app.limits.SchoolZones]). */
     private var schools = FolderOverlay()
     private var schoolsKey: Any? = null
-    /** Icons are built once per map, not on every redraw (keyed by colour and size). */
-    private val dotIcons = HashMap<Long, android.graphics.drawable.Drawable>()
     private var cameraIcons: Map<KnownCamera.Kind, BitmapDrawable> = emptyMap()
     private var fadedCameraIcons: Map<KnownCamera.Kind, BitmapDrawable> = emptyMap()
     private var towerIcon: BitmapDrawable? = null
     /** What the marker layers were last built from: unchanged data isn't rebuilt. */
-    private var devicesKey: Any? = null
     private var camerasKey: Any? = null
     private var towersKey: Any? = null
     /** The navigation route; created with each map (osmdroid needs the MapView for it). */
@@ -103,8 +94,8 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
             )
             val p = Presentation(carContext, vd.display)
-            devices = FolderOverlay(); cameras = FolderOverlay(); me = FolderOverlay(); towers = FolderOverlay(); schools = FolderOverlay()
-            dotIcons.clear(); devicesKey = null; camerasKey = null; towersKey = null; schoolsKey = null
+            cameras = FolderOverlay(); me = FolderOverlay(); towers = FolderOverlay(); schools = FolderOverlay()
+            camerasKey = null; towersKey = null; schoolsKey = null
             val m = MapView(p.context).apply {
                 setTileSource(TileSourceFactory.MAPNIK)
                 setMultiTouchControls(false) // touch comes from the car via onScroll/onScale
@@ -116,7 +107,6 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
                 overlays.add(towers)
                 overlays.add(RippleOverlay(context.resources.displayMetrics.density * 1.6f).also { ripples = it })
                 overlays.add(cameras)
-                overlays.add(devices)
                 overlays.add(me)
             }
             p.setContentView(m)
@@ -211,30 +201,6 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
             me.add(marker(m, fix.latitude, fix.longitude, MapIcons.dot(dp, 0xFF1A73E8.toInt(), 22, 3f)))
         }
 
-        // Devices: ordinary first so flagged ones are drawn on top.
-        val placed = DeviceRegistry.snapshot().filter { !WhitelistCache.contains(it.mac) }
-            .sortedBy { DeviceColors.isFlagged(it) }
-            .mapNotNull { s ->
-                val rid = s.remoteId?.takeIf { it.hasPosition }
-                val lat = rid?.latitude ?: s.place?.lat ?: return@mapNotNull null
-                val lon = rid?.longitude ?: s.place?.lon ?: return@mapNotNull null
-                val best = s.best
-                val color = when {
-                    best == null -> DevicesMapScreen.ORDINARY_COLOR
-                    best.tier == Tier.WEAK -> DeviceColors.WEAK
-                    else -> best.category.colorArgb
-                }
-                DeviceDot(lat, lon, color, if (DeviceColors.isFlagged(s)) 18 else 11)
-            }
-        if (placed != devicesKey) {
-            devicesKey = placed
-            devices.items.clear()
-            for (d in placed) {
-                val icon = dotIcons.getOrPut((d.color.toLong() shl 8) or d.sizeDp.toLong()) { MapIcons.dot(dp, d.color, d.sizeDp) }
-                devices.add(marker(m, d.lat, d.lon, icon))
-            }
-        }
-
         // Cell towers (phone map menu: Show cell towers), at their estimated spots.
         val showTowers = Prefs.showCellTowers(carContext)
         val tKey = if (showTowers) com.rfsentinel.app.service.CellTowerStore.currentAt / 30_000L else null
@@ -312,8 +278,6 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
         setInfoWindow(null)
     }
 
-    private data class DeviceDot(val lat: Double, val lon: Double, val color: Int, val sizeDp: Int)
-
     private var drawnRoute: com.rfsentinel.app.nav.Route? = null
 
     /** Swaps in a new route line when the route changes (osmdroid lines are rebuilt, not edited). */
@@ -333,13 +297,11 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
         m.overlays.add(0, route) // under the markers
     }
 
-    /** What's on the map now, for the side panel. */
-    fun counts(): Pair<Int, Int> {
-        val m = map ?: return 0 to 0
+    /** Known cameras in view, for the side panel. */
+    fun cameraCount(): Int {
+        val m = map ?: return 0
         val box = m.boundingBox
-        val d = devices.items.size
-        val c = AlprStore.cameras.count { it.lat in box.latSouth..box.latNorth && it.lon in box.lonWest..box.lonEast }
-        return d to c
+        return AlprStore.cameras.count { it.lat in box.latSouth..box.latNorth && it.lon in box.lonWest..box.lonEast }
     }
 
     fun release() {

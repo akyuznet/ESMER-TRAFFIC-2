@@ -10,9 +10,9 @@ import com.rfsentinel.app.service.ScanForegroundService
 import com.rfsentinel.app.util.Prefs
 
 /**
- * Threats that aren't a device in the list: the nearest known camera (scored by
- * distance), a police aircraft overhead and a Waze police report. The threat headline
- * (phone banner, car screens) shows the strongest of these when it outranks the devices.
+ * Threats around you: the nearest known camera (scored by distance), a police aircraft
+ * overhead and a Waze police report. The threat headline (phone banner, car screens)
+ * shows the strongest of these.
  */
 object AmbientThreats {
 

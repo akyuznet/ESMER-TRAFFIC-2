@@ -3,6 +3,7 @@ package com.rfsentinel.app.car
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import androidx.car.app.CarAppService
+import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.ScreenManager
 import androidx.car.app.Session
@@ -31,24 +32,14 @@ class RFSentinelCarAppService : CarAppService() {
     }
 
     override fun onCreateSession(): Session = object : Session() {
-        override fun onCreateScreen(intent: Intent): Screen {
-            val mac = intent.getStringExtra(EXTRA_MAC)
-            if (mac == null) return HomeScreen(carContext)
-            // Opened from an alert: Home underneath, device on top (Back returns home).
-            carContext.getCarService(ScreenManager::class.java).push(HomeScreen(carContext))
-            return DeviceDetailScreen(carContext, mac)
-        }
-
-        override fun onNewIntent(intent: Intent) {
-            intent.getStringExtra(EXTRA_MAC)?.let { mac: String ->
-                val screenManager = carContext.getCarService(ScreenManager::class.java)
-                screenManager.popToRoot()
-                screenManager.push(DeviceDetailScreen(carContext, mac))
-            }
-        }
+        override fun onCreateScreen(intent: Intent): Screen = openOnMap(carContext)
     }
 
     companion object {
-        const val EXTRA_MAC = "com.rfsentinel.app.car.MAC"
+        /** Android Auto opens on the map; the home list (Start / Stop, recent alerts, More) is under it, one Back away. */
+        internal fun openOnMap(carContext: CarContext): Screen {
+            carContext.getCarService(ScreenManager::class.java).push(HomeScreen(carContext))
+            return HomeScreen.mapScreen(carContext)
+        }
     }
 }

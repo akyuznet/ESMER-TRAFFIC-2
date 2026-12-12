@@ -7,22 +7,19 @@ import com.rfsentinel.app.sdr.SdrRadio
 import com.rfsentinel.app.util.Prefs
 
 /**
- * Settings › External hardware: which plugged-in adapter each driver uses when several of a kind are plugged in.
- * Saved by USB ID ("0bda:8771"). Auto takes the first one found - for Bluetooth, a Bluetooth-only dongle before the
- * Bluetooth side of a combo WiFi adapter, which only has the antenna inside its case.
+ * Settings › RTL-SDR radio: which plugged-in radio the SDR driver uses when several are plugged in.
+ * Saved by USB ID ("0bda:2838"). Auto takes the first one found.
  */
 object UsbPick {
 
     enum class Kind(val key: String, val what: String) {
-        WIFI("wifi", "WiFi adapters"), BT("bt", "Bluetooth adapters"), SDR("sdr", "SDRs")
+        SDR("sdr", "SDRs")
     }
 
     fun id(d: UsbDevice) = "%04x:%04x".format(d.vendorId, d.productId)
 
     /** What [kind]'s driver can use, Auto's choice first. */
     fun candidates(kind: Kind, all: Collection<UsbDevice>): List<UsbDevice> = when (kind) {
-        Kind.WIFI -> all.filter { UsbWifi.chipOf(it) != null }
-        Kind.BT -> all.filter { UsbBluetooth.btInterface(it) != null }.sortedBy { UsbWifi.chipOf(it) != null }
         Kind.SDR -> all.filter { SdrRadio.isSdr(it) }
     }
 
@@ -49,10 +46,10 @@ object UsbPick {
         return if (list.isNotEmpty() && list.none { id(it) == saved }) Prefs.usbPickName(context, kind.key) ?: saved else null
     }
 
-    /** "ALFA AWUS036AXML · MT7921AU"; the maker's name is only readable once USB access is allowed. */
+    /** "Great Scott Gadgets HackRF One · HackRF"; the maker's name is only readable once USB access is allowed. */
     fun label(d: UsbDevice): String {
         val name = runCatching { listOfNotNull(d.manufacturerName, d.productName).joinToString(" ") }.getOrDefault("")
-        val chip = UsbWifi.chipOf(d)?.name ?: if (SdrRadio.isSdr(d)) SdrRadio.labelOf(d) else null
+        val chip = if (SdrRadio.isSdr(d)) SdrRadio.labelOf(d) else null
         return listOfNotNull(name.ifBlank { null }, chip).joinToString(" · ").ifBlank { "USB device ${id(d)}" }
     }
 
@@ -64,7 +61,7 @@ object UsbPick {
         val key = list.joinToString { it.deviceName } + ">" + d.deviceName
         if (told[kind] == key) return
         told[kind] = key
-        val msg = "${list.size} ${kind.what} plugged in · using ${label(d)}. Pick one in Settings › External hardware"
+        val msg = "${list.size} ${kind.what} plugged in · using ${label(d)}. Pick one in Settings › RTL-SDR radio"
         val app = context.applicationContext
         main.post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
     }

@@ -5,137 +5,32 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rfsentinel.app.service.DeviceRegistry
+import com.rfsentinel.app.util.Prefs
 import java.util.Locale
 
 /*
- * What the map ([MapFragment] / [RfMap]) and its saved-trace view share: which devices go on
- * the map and how they're described, the dialogs that open when something is tapped, and the
- * shapes drawn around things.
+ * What the map ([MapFragment] / [RfMap]) and its saved-trace view share: the filter chips, the
+ * dialogs that open when something is tapped, and the shapes drawn around things.
  */
 
-/** One device to draw, from the live registry or a saved trip. */
-internal data class MapPin(
-    val mac: String, val lat: Double, val lon: Double, val label: String, val flagged: Boolean,
-    val color: Int, val details: String,
-    /** Pinpointed (see [com.rfsentinel.app.detect.Locator]): the circle it is very likely in. */
-    val radiusM: Double? = null,
-    val whereNote: String = "Position = where your phone was when this device's signal was strongest (approximate)."
-)
+/** What the full screen map shows: everything, or only cell towers, aircraft or Waze reports ([Prefs.mapFilter]). */
+internal enum class MapFilter(val label: String) {
+    ALL("All"), CELLS("Cells"), AIRCRAFT("Aircraft"), WAZE("Waze");
 
-internal object MapPins {
-    /** A pinpointed device shows as a dot only once its circle is this small; wider, as its circle alone. */
-    const val PIN_MAX_M = 35.0
+    companion object {
+        /** The chips, in this order; Cells and Aircraft only with those features. */
+        val CHIPS get() = entries.filter { (Prefs.CELL_NETWORK || it != CELLS) && (Prefs.AIRCRAFT || it != AIRCRAFT) }
 
-    fun ringOnly(p: MapPin) = (p.radiusM ?: 0.0) > PIN_MAX_M
-
-    /** The dots to draw: devices at the same spot (about a metre) as one, flagged first (ring-only ones left out). */
-    fun dots(pins: List<MapPin>): List<List<MapPin>> =
-        MapGeo.bySpot(pins.filterNot { ringOnly(it) }, 1e5, { it.lat }, { it.lon }).map { g -> g.sortedByDescending { it.flagged } }
-
-
-    /** The live devices [filter] shows, with a position (pinpointed, broadcast or where heard strongest). */
-    fun live(context: android.content.Context, devices: List<DeviceRegistry.Snapshot>, filter: DeviceFilter): List<MapPin> =
-        devices.mapNotNull { s ->
-            val pos = s.place ?: return@mapNotNull null
-            val flagged = DeviceColors.isFlagged(s)
-            val located = s.located?.takeIf { flagged && s.broadcast == null }
-            if (!filter.matches(s) || filter == DeviceFilter.RADIO || filter == DeviceFilter.TALKGROUPS) return@mapNotNull null
-            val best = s.best
-            MapPin(
-                s.mac, pos.lat, pos.lon,
-                com.rfsentinel.app.data.DeviceNames.of(s.mac) ?: best?.label ?: s.name ?: s.deviceType,
-                flagged,
-                DeviceColors.forDevice(context, s),
-                buildString {
-                    append(s.mac)
-                    s.vendor?.let { append("\n").append(it) }
-                    if (best != null) append("\n${best.category.title} · ${best.tier.label} ${best.confidence}%\n${best.evidence}")
-                    if (located != null) append("\nPinpointed ${com.rfsentinel.app.detect.Locator.describe(located)}")
-                    append("\nStrongest signal: ${s.bestRssi} dBm")
-                },
-                radiusM = located?.radiusM,
-                whereNote = if (s.broadcast != null)
-                    "Position = the vehicle's own GPS, broadcast over V2X (exact, not an estimate)."
-                else if (located != null)
-                    "Position = pinpointed from the signal at the many spots you passed: very likely inside the circle " +
-                        "(${located.radiusM.toInt()} m). The more sides you pass it from, the smaller the circle."
-                else if (flagged)
-                    "Position = where your phone was when this device's signal was strongest (approximate). " +
-                        "Drive or walk past it from another side - around the block - to pinpoint it."
-                else "Position = where your phone was when this device's signal was strongest (approximate)."
-            )
-        }
+        fun parse(name: String?) = entries.firstOrNull { it.name == name } ?: ALL
+    }
 }
 
 internal object MapDialogs {
-
-    /** One device, or a list to pick from when several were heard at the same spot. */
-    fun showPins(a: AppCompatActivity, list: List<MapPin>) {
-        if (list.isEmpty()) return
-        if (list.size == 1) { showPin(a, list[0]); return }
-        val sorted = list.sortedByDescending { it.flagged }
-        MaterialAlertDialogBuilder(a)
-            .setTitle("${list.size} devices here")
-            .setItems(sorted.map { (if (it.flagged) "⚠ " else "") + it.label }.toTypedArray()) { _, i -> showPin(a, sorted[i]) }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
-    fun showPin(a: AppCompatActivity, p: MapPin) {
-        MaterialAlertDialogBuilder(a)
-            .setTitle(p.label)
-            .setMessage(p.details + "\n\n" + p.whereNote)
-            .setPositiveButton("Details") { _, _ -> DeviceActions.openDetails(a, p.mac) }
-            .setNegativeButton("Close", null)
-            .show()
-    }
 
     fun showWaze(a: AppCompatActivity, w: com.rfsentinel.app.online.WazePolice.Shown) {
         MaterialAlertDialogBuilder(a)
             .setTitle(w.hit.label)
             .setMessage("${w.hit.tier.label} ${w.hit.confidence}%\n${com.rfsentinel.app.online.WazePolice.relativeText(w.where, w.trend)}\n${w.hit.evidence}")
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
-    /** A network pinned from a WiGLE search; [remove] takes the pin off the map. */
-    fun showWigle(a: AppCompatActivity, p: com.rfsentinel.app.online.WiglePins.Pin, me: Pair<Double, Double>?, remove: () -> Unit) {
-        val n = p.net
-        val text = buildString {
-            append("Address (BSSID): ${n.bssid}\n")
-            n.encryption?.let { append("Security: $it\n") }
-            n.channel?.let { append("Channel: $it\n") }
-            n.place?.let { append("Where: $it\n") }
-            n.lastSeen?.let { append("Last seen by WiGLE: ${it.take(10)}\n") }
-            me?.let { append("Distance: " + com.rfsentinel.app.util.Units.distance(
-                DeviceRegistry.metersBetween(it.first, it.second, n.lat, n.lon)) + "\n") }
-            append("\nFrom a WiGLE search for \"${p.searched}\". WiGLE's position is an estimate from wardriving uploads.")
-        }
-        MaterialAlertDialogBuilder(a)
-            .setTitle(n.ssid ?: "Hidden network")
-            .setMessage(text)
-            .setPositiveButton("Remove pin") { _, _ -> remove() }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
-    /** A place where [ssid] was asked for; [hide] takes that network's places off the map. */
-    fun showAsked(a: AppCompatActivity, ssid: String, s: com.rfsentinel.app.data.ProbeBook.Spot, me: Pair<Double, Double>?, hide: () -> Unit) {
-        val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-        val maker = if (com.rfsentinel.app.util.MacUtil.isRandomized(s.mac)) "random address"
-            else com.rfsentinel.app.detect.VendorDb.macVendor(s.mac) ?: "unknown maker"
-        val text = buildString {
-            append("Asked for by ${s.mac}  $maker\n")
-            append("Last heard here: ${df.format(java.util.Date(s.at))}\n")
-            append("Signal: ${s.rssi} dBm\n")
-            me?.let { append("Distance: " + com.rfsentinel.app.util.Units.distance(
-                DeviceRegistry.metersBetween(it.first, it.second, s.lat, s.lon)) + "\n") }
-            append("\nWhere this phone was when it heard the strongest request at this spot. The device was within WiFi range of it.")
-        }
-        MaterialAlertDialogBuilder(a)
-            .setTitle(ssid)
-            .setMessage(text)
-            .setPositiveButton("Hide from map") { _, _ -> hide() }
             .setNegativeButton("Close", null)
             .show()
     }
@@ -163,28 +58,6 @@ internal object MapDialogs {
             .show()
     }
 
-    fun droneDetails(s: DeviceRegistry.Snapshot, r: com.rfsentinel.app.detect.RemoteId.Info) = buildString {
-        r.uasId?.let { append("ID: $it\n") }
-        r.uaType?.let { append("Type: $it\n") }
-        r.status?.let { append("Status: $it\n") }
-        r.heightM?.let { append(String.format(Locale.US, "Height: %.0f m\n", it)) }
-        r.altitudeGeoM?.let { append(String.format(Locale.US, "Altitude (GPS): %.0f m\n", it)) }
-        r.speedMs?.let { append("Speed: " + com.rfsentinel.app.util.Units.speed(it) + "\n") }
-        r.directionDeg?.let { append("Heading: $it°\n") }
-        r.operatorId?.let { append("Operator ID: $it\n") }
-        r.selfIdDescription?.let { append("Description: $it\n") }
-        append("Radio: ${s.mac} · ${s.rssi} dBm")
-    }
-
-    fun showDrone(a: AppCompatActivity, mac: String, text: String) {
-        MaterialAlertDialogBuilder(a)
-            .setTitle("Drone (Remote ID)")
-            .setMessage(text + "\n\nPositions are broadcast by the drone itself (ASTM F3411 Remote ID).")
-            .setPositiveButton("Details") { _, _ -> DeviceActions.openDetails(a, mac) }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
     fun showCctv(a: AppCompatActivity, c: com.rfsentinel.app.alpr.CctvCamera) {
         val text = buildString {
             append(when (c.zone) {
@@ -199,8 +72,7 @@ internal object MapDialogs {
             c.height?.let { append("Height: ${"%.0f".format(it)} m\n") }
             c.direction?.let { append("Faces: $it°" + (c.angle?.let { ang -> ", $ang° wide" } ?: "") + "\n") }
             append("OSM: ${c.osmId}\n\n")
-            append("Mapped by OpenStreetMap volunteers. Most of these cameras are wired and give off no Bluetooth or WiFi " +
-                "signal, so the scan can't detect them - this layer shows the ones that have been mapped. " +
+            append("Mapped by OpenStreetMap volunteers: this layer shows the ones that have been mapped. " +
                 "The shaded area is an estimate of what it sees.\n\nMap data © OpenStreetMap contributors (ODbL).")
         }
         MaterialAlertDialogBuilder(a)
@@ -234,7 +106,7 @@ internal object MapDialogs {
             cam.direction?.let { append("Faces: $it°\n") }
             userDir?.let { append("Faces: ${compass(it).lowercase()} (set by you)\n") }
             if (builtIn) append("Source: ${com.rfsentinel.app.alpr.BundledCameras.source(cam)}\n\n") else append("OSM: ${cam.osmId}\n\n")
-            append("These cameras send their data over cellular or wire and have no Bluetooth/WiFi signature, so they can't be detected by radio - this map is the only warning. Mobile speed cameras move and are rarely mapped.\n\nMap data © OpenStreetMap contributors (ODbL)" +
+            append("These cameras send their data over cellular or wire, so this map is the only warning. Mobile speed cameras move and are rarely mapped.\n\nMap data © OpenStreetMap contributors (ODbL)" +
                 (if (builtIn) "; Transport for NSW (CC BY 4.0)." else "."))
         }
         MaterialAlertDialogBuilder(a)

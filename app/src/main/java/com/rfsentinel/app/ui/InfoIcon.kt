@@ -5,7 +5,7 @@ import android.view.Gravity
 import android.widget.TextView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
-/** The ⓘ beside a setting: tapping it shows [text] under [title] (Settings and the Sentinel Link screen). */
+/** The ⓘ beside a setting: tapping it shows [text] under [title] (Settings). */
 fun infoIcon(context: Context, text: String, title: () -> String): TextView {
     val dp = context.resources.displayMetrics.density
     val ripple = android.util.TypedValue().also { context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }.resourceId

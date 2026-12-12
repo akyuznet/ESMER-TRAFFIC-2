@@ -10,7 +10,6 @@ import android.view.View
 import com.rfsentinel.app.R
 import com.rfsentinel.app.databinding.ActivityMapBinding
 import com.rfsentinel.app.detect.Category
-import com.rfsentinel.app.detect.DeviceIntel
 import com.rfsentinel.app.detect.Tier
 import com.rfsentinel.app.nav.NavFormat
 import com.rfsentinel.app.nav.Navigator
@@ -22,7 +21,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Alerts as they come in, for screens that want to show them (the full screen map): every alert RF Sentinel
- * raises - a flagged device, a known camera, a Waze report, a cell warning - is published here once.
+ * raises - a known camera, a Waze report, a cell warning - is published here once.
  */
 object AlertCards {
 
@@ -121,23 +120,18 @@ internal class AlertCardController(
         return "NEARBY"
     }
 
-    /** How far it is: a device's own estimate, or the straight line to a place on the map. */
+    /** How far it is: the straight line to its place on the map. */
     private fun distanceOf(c: AlertCards.Card): String? {
-        c.mac?.let { m -> DeviceRegistry.get(m)?.distanceM?.takeIf { it > 0 }?.let { return DeviceIntel.formatDistance(it) } }
         val me = fix() ?: return null
         if (c.lat == null || c.lon == null) return null
         return NavFormat.distance(DeviceRegistry.metersBetween(me.latitude, me.longitude, c.lat, c.lon), NavFormat.miles(ctx))
     }
 
-    /** "Strong match · 2 more flagged nearby". */
-    private fun footerOf(c: AlertCards.Card): String {
-        val tier = Tier.of(c.confidence).label.substringBefore(" -").replaceFirstChar { it.uppercase() } + " match"
-        val others = DeviceRegistry.snapshot().count { LiveWindow.alerting(it) && !it.mac.equals(c.mac, ignoreCase = true) }
-        return listOfNotNull(tier, others.takeIf { it > 0 }?.let { "$it more flagged nearby" }).joinToString(" · ")
-    }
+    /** "Strong match". */
+    private fun footerOf(c: AlertCards.Card): String =
+        Tier.of(c.confidence).label.substringBefore(" -").replaceFirstChar { it.uppercase() } + " match"
 
     private fun iconOf(cat: Category) = when (cat) {
-        Category.DRONE -> R.drawable.ic_car_drone
         Category.CELL_ANOMALY, Category.GNSS -> R.drawable.ic_car_tower
         else -> R.drawable.ic_car_warning
     }

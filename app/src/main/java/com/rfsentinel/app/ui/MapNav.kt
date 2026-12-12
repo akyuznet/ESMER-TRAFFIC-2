@@ -82,7 +82,7 @@ internal class MapNav(
     val cardShown: Boolean get() = b.navCard.visibility == View.VISIBLE
 
     /**
-     * The device filter chips float over the map; under the place card or the arrival bar they would
+     * The filter chips float over the map; under the place card or the arrival bar they would
      * show the map through between two solid panels. They sit on the same solid background then, so the
      * bottom of the screen reads as one panel (and are transparent over the bare map as before).
      */

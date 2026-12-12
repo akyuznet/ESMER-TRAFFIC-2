@@ -33,7 +33,6 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression.get
-import org.maplibre.android.style.expressions.Expression.toColor
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
@@ -45,17 +44,14 @@ import kotlin.math.abs
 
 /**
  * A small floating map drawn over other apps (Google Maps, Waze...) while scanning:
- * centred on you, with the same device dots as RF Sentinel's map (flagged ones larger,
- * on top), a border in the threat colour and the flagged count. Drag to move, tap to
+ * centred on you, with the known cameras, a border in the warning colour and a ✓ (all clear)
+ * or ! badge. Drag to move, tap to
  * open the full map, ✕ to turn it off. Needs "Display over other apps"; hidden while
  * RF Sentinel itself is on screen. While it shows, location runs in precise mode, like
  * the full map. Always OpenFreeMap (MapLibre), whichever map Settings picks for the app: a window
  * this small has no room for another provider's logo and info button.
  */
 object FloatingMap {
-
-    /** One device on the mini map. */
-    data class Dot(val lat: Double, val lon: Double, val color: Int, val flagged: Boolean)
 
     /** A known camera (OpenStreetMap) on the mini map; faded when you turned its alerts off. */
     data class Cam(val lat: Double, val lon: Double, val kind: com.rfsentinel.app.alpr.KnownCamera.Kind, val ignored: Boolean)
@@ -76,25 +72,15 @@ object FloatingMap {
     private var badge: TextView? = null
     private var waiting: TextView? = null
     private var border: GradientDrawable? = null
-    /** The latest dots and position, drawn as soon as the map's style is in (and with every update). */
-    private var lastDevices: List<Dot> = emptyList()
+    /** The latest cameras and position, drawn as soon as the map's style is in (and with every update). */
     private var lastCameras: List<Cam> = emptyList()
     private var lastHere: Location? = null
     /** Saved-scale zoom (see [ZOOM_SHIFT]). */
     private var zoom = ZOOM
-    /** The map window's place and size, which the live read card follows. */
-    private var mapLp: WindowManager.LayoutParams? = null
-    /** The live read card (Locate or pinpointing): a small window of its own just under the map. */
-    private var live: LiveReadOverlay? = null
-
-    /** True while the mini map is on screen (the threat bubble then leaves the live read card to it). */
-    val showing get() = root != null
-
     fun canShow(context: Context) = Settings.canDrawOverlays(context)
 
     /** Shows or updates the mini map (any thread). [here] is your last fix, null while waiting for GPS. */
-    fun update(context: Context, level: ThreatBubble.Level, flagged: Int, here: Location?, devices: List<Dot>,
-               cameras: List<Cam> = emptyList()) = main.post {
+    fun update(context: Context, level: ThreatBubble.Level, here: Location?, cameras: List<Cam> = emptyList()) = main.post {
         val app = context.applicationContext
         if (!canShow(app)) { removeNow(app); return@post }
         if (root == null) {
@@ -103,15 +89,15 @@ object FloatingMap {
         }
         border?.setStroke(dp(app, 3f), level.color)
         badge?.apply {
-            text = if (flagged == 0) "✓" else if (flagged > 99) "99+" else flagged.toString()
+            text = if (level == ThreatBubble.Level.CLEAR) "✓" else "!"
             background = GradientDrawable().apply { cornerRadius = dp(app, 11f).toFloat(); setColor(level.color) }
         }
-        lastDevices = devices; lastCameras = cameras; lastHere = here
+        lastCameras = cameras; lastHere = here
         waiting?.visibility = if (here != null) View.GONE else View.VISIBLE
         draw()
     }
 
-    /** The cameras, the devices (flagged ones larger, on top) and you, centred. */
+    /** The cameras and you, centred. */
     private fun draw() {
         val m = map ?: return
         val style = m.style?.takeIf { it.isFullyLoaded } ?: return
@@ -121,13 +107,6 @@ object FloatingMap {
                     addStringProperty("icon", "fm-cam-${c.kind.name}"); addNumberProperty("opacity", if (c.ignored) 0.35f else 1f)
                 }
             }))
-            style.getSourceAs<GeoJsonSource>(DOTS)?.setGeoJson(FeatureCollection.fromFeatures(lastDevices.sortedBy { it.flagged }.map { d ->
-                Feature.fromGeometry(Point.fromLngLat(d.lon, d.lat)).apply {
-                    addStringProperty("color", String.format("#%06X", d.color and 0xFFFFFF))
-                    addNumberProperty("r", if (d.flagged) 7.5f else 4.5f)
-                    addNumberProperty("k", if (d.flagged) 1f else 0f)
-                }
-            }))
             val here = lastHere
             style.getSourceAs<GeoJsonSource>(ME)?.setGeoJson(FeatureCollection.fromFeatures(
                 if (here == null) emptyList() else listOf(Feature.fromGeometry(Point.fromLngLat(here.longitude, here.latitude)))))
@@ -135,7 +114,7 @@ object FloatingMap {
         }
     }
 
-    private const val CAMS = "fm-cams"; private const val DOTS = "fm-dots"; private const val ME = "fm-me"
+    private const val CAMS = "fm-cams"; private const val ME = "fm-me"
     private const val ADD_RETRY_MS = 60_000L
     private var addFailedAt = 0L
 
@@ -143,8 +122,6 @@ object FloatingMap {
 
     private fun removeNow(context: Context) {
         val r = root ?: return
-        live?.stop(); live = null
-        mapLp = null
         runCatching { (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(r) }
         view?.let { v -> runCatching { v.onPause(); v.onStop(); v.onDestroy() } }
         root = null; view = null; map = null; badge = null; waiting = null; border = null
@@ -156,18 +133,6 @@ object FloatingMap {
 
     private fun overlayType() = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
-
-    /** The card just under the map, its right edge on the map's, at least as wide as the map; above it near the bottom. */
-    private fun placeLive(context: Context, lp: WindowManager.LayoutParams, h: Int) {
-        val m = mapLp ?: return
-        val dm = context.resources.displayMetrics
-        val gap = dp(context, 6f)
-        lp.gravity = Gravity.TOP or Gravity.END
-        lp.width = maxOf(m.width, dp(context, 240f)).coerceAtMost(dm.widthPixels - dp(context, 16f))
-        // Gravity END: x is from the right edge; kept on screen when the map is near the left.
-        lp.x = m.x.coerceIn(0, (dm.widthPixels - lp.width).coerceAtLeast(0))
-        lp.y = if (m.y + m.height + gap + h <= dm.heightPixels) m.y + m.height + gap else (m.y - gap - h).coerceAtLeast(0)
-    }
 
     @SuppressLint("ClickableViewAccessibility", "SetTextI18n")
     private fun add(context: Context): FrameLayout? {
@@ -217,12 +182,9 @@ object FloatingMap {
                 if (!night) runCatching { MapLibreEngine.dayTweaks(style) }
                 runCatching {
                     com.rfsentinel.app.alpr.KnownCamera.Kind.entries.forEach { style.addImage("fm-cam-${it.name}", MapIcons.cameraIcon(d * 0.85f, it)) }
-                    listOf(CAMS, DOTS, ME).forEach { style.addSource(GeoJsonSource(it)) }
+                    listOf(CAMS, ME).forEach { style.addSource(GeoJsonSource(it)) }
                     style.addLayer(SymbolLayer(CAMS, CAMS).withProperties(PropertyFactory.iconImage(get("icon")),
                         PropertyFactory.iconOpacity(get("opacity")), PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true)))
-                    style.addLayer(CircleLayer(DOTS, DOTS).withProperties(PropertyFactory.circleColor(toColor(get("color"))),
-                        PropertyFactory.circleRadius(get("r")), PropertyFactory.circleSortKey(get("k")),
-                        PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(1.2f)))
                     style.addLayer(CircleLayer(ME, ME).withProperties(PropertyFactory.circleColor(String.format("#%06X", ME_COLOR and 0xFFFFFF)),
                         PropertyFactory.circleRadius(7f), PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(2f)))
                     draw()
@@ -245,7 +207,7 @@ object FloatingMap {
             setTextColor(Color.WHITE); textSize = 12f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             minWidth = dp(context, 22f); minHeight = dp(context, 22f)
             setPadding(dp(context, 5f), 0, dp(context, 5f), 0)
-            contentDescription = "Flagged devices"
+            contentDescription = "Alert status"
         }
         frame.addView(count, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.START).apply { setMargins(dp(context, 7f), dp(context, 7f), 0, 0) })
@@ -282,7 +244,7 @@ object FloatingMap {
                     val dx = e.rawX - downX; val dy = e.rawY - downY
                     if (abs(dx) > 8 * d || abs(dy) > 8 * d) moved = true
                     // Gravity END: x grows to the left.
-                    if (moved) { lp.x = startX - dx.toInt(); lp.y = startY + dy.toInt(); runCatching { wm.updateViewLayout(frame, lp) }; live?.replace() }
+                    if (moved) { lp.x = startX - dx.toInt(); lp.y = startY + dy.toInt(); runCatching { wm.updateViewLayout(frame, lp) } }
                 }
                 MotionEvent.ACTION_UP -> {
                     if (pinched) prefs.edit { putFloat("zoom", zoom.toFloat()) }
@@ -319,7 +281,7 @@ object FloatingMap {
                     // Out (left / down) grows it, in (right / up) shrinks it; it stays square.
                     val grow = maxOf(resizeDownX - e.rawX, e.rawY - resizeDownY)
                     val n = (startSize + grow).toInt().coerceIn(minSize, maxSize)
-                    if (n != lp.width) { lp.width = n; lp.height = n; runCatching { wm.updateViewLayout(frame, lp) }; live?.replace() }
+                    if (n != lp.width) { lp.width = n; lp.height = n; runCatching { wm.updateViewLayout(frame, lp) } }
                 }
                 MotionEvent.ACTION_UP -> prefs.edit { putInt("size", lp.width) }
             }
@@ -330,8 +292,7 @@ object FloatingMap {
             ScanForegroundService.mapShown(context) // first: the failure path below takes it back
             wm.addView(frame, lp)
             m.onStart(); m.onResume()
-            root = frame; view = m; badge = count; waiting = wait; mapLp = lp
-            live = LiveReadOverlay(context) { lp, h -> placeLive(context, lp, h) }.also { it.start() }
+            root = frame; view = m; badge = count; waiting = wait
             frame
         }.onFailure {
             // The map engine is up by now and would otherwise leak, with its crash guard left armed.

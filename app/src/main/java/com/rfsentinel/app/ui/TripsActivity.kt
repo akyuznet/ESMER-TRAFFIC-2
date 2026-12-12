@@ -24,27 +24,15 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Recorded scan traces and saved snapshots (the device list kept as it was, [com.rfsentinel.app.data.Snapshots]),
- * one section each. Tap a trace to view it on the map, a snapshot to see its list; long-press to export, rename or delete.
- */
+/** Recorded traces. Tap a trace to view it on the map; long-press to export, rename or delete. */
 class TripsActivity : AppCompatActivity() {
-
-    companion object {
-        /** Opens on this section: [TripEntity.KIND_TRACE] or [TripEntity.KIND_SNAPSHOT]. */
-        const val EXTRA_SECTION = "section"
-    }
 
     private lateinit var binding: ActivityLogBinding
     private val fmt = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-    private var section = TripEntity.KIND_TRACE
     private var all: List<TripEntity> = emptyList()
 
     private fun open(t: TripEntity) {
-        startActivity(
-            if (t.snapshot) Intent(this, SnapshotActivity::class.java).putExtra(SnapshotActivity.EXTRA_TRIP_ID, t.id)
-            else Intent(this, MapActivity::class.java).putExtra(MapActivity.EXTRA_TRIP_ID, t.id)
-        )
+        startActivity(Intent(this, MapActivity::class.java).putExtra(MapActivity.EXTRA_TRIP_ID, t.id))
     }
 
     private val adapter = object : ListAdapter<TripEntity, RecyclerView.ViewHolder>(
@@ -71,19 +59,11 @@ class TripsActivity : AppCompatActivity() {
             val b = ItemDetectionBinding.bind(holder.itemView)
             val live = t.id == TripRecorder.activeTripId
             b.labelText.text = (if (live) "● " else "") + t.name
-            b.labelText.setTextColor(if (live) 0xFFB3261E.toInt() else if (t.flaggedCount > 0) 0xFFC8431A.toInt() else b.macText.currentTextColor)
-            if (t.snapshot) {
-                b.macText.text = fmt.format(Date(t.startTime))
-                b.metaText.text = "${devicesLabel(t.deviceCount)} · ${t.flaggedCount} flagged"
-                holder.itemView.setOnClickListener { open(t) }
-                holder.itemView.setOnLongClickListener { actions(t); true }
-                return
-            }
+            b.labelText.setTextColor(if (live) 0xFFB3261E.toInt() else b.macText.currentTextColor)
             val mins = ((t.endTime ?: System.currentTimeMillis()) - t.startTime) / 60000
             b.macText.text = fmt.format(Date(t.startTime)) +
                 String.format(Locale.US, "  ·  %d:%02d  ·  %s", mins / 60, mins % 60, com.rfsentinel.app.util.Units.trip(t.distanceM))
-            b.metaText.text = (if (live) "Recording now · " else "") +
-                "${devicesLabel(t.deviceCount)} · ${t.flaggedCount} flagged · ${t.pointCount} GPS points"
+            b.metaText.text = (if (live) "Recording now · " else "") + "${t.pointCount} GPS points"
             holder.itemView.setOnClickListener { open(t) }
             holder.itemView.setOnLongClickListener { actions(t); true }
         }
@@ -92,15 +72,6 @@ class TripsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = logScreen("Recorded traces", adapter)
-        section = savedInstanceState?.getString(EXTRA_SECTION) ?: intent.getStringExtra(EXTRA_SECTION) ?: TripEntity.KIND_TRACE
-        for ((kind, label) in listOf(TripEntity.KIND_TRACE to "Traces", TripEntity.KIND_SNAPSHOT to "Snapshots")) {
-            binding.filterChips.addView(com.rfsentinel.app.ui.FitChip(this).apply {
-                id = View.generateViewId(); text = label; isCheckable = true; isCheckedIconVisible = false
-                ChipStyle.apply(this)
-                isChecked = kind == section
-                setOnClickListener { section = kind; show() }
-            })
-        }
         binding.searchInput.doAfterTextChanged { show() }
 
         lifecycleScope.launch {
@@ -112,27 +83,14 @@ class TripsActivity : AppCompatActivity() {
         show()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString(EXTRA_SECTION, section)
-    }
-
-    /** The picked section, narrowed by the search box (name). */
+    /** The traces, narrowed by the search box (name). */
     private fun show() {
-        val snapshots = section == TripEntity.KIND_SNAPSHOT
-        title = if (snapshots) "Snapshots" else "Recorded traces"
         val q = binding.searchInput.text?.toString()?.trim().orEmpty()
-        val mine = all.filter { it.snapshot == snapshots }
-        val list = mine.filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
+        val list = all.filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
         adapter.submitList(list)
-        binding.searchLayout.helperText = if (list.isEmpty()) null
-            else (if (snapshots) "Tap to see its list." else "Tap to view it on the map.") + " Long-press to export, rename or delete."
+        binding.searchLayout.helperText = if (list.isEmpty()) null else "Tap to view it on the map. Long-press to export, rename or delete."
         binding.emptyText.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
-        binding.emptyText.text = when {
-            mine.isNotEmpty() -> "Nothing matches."
-            snapshots -> "No snapshots yet.\nOn the main screen, open the menu and tap Save snapshot to keep the device list as it is."
-            else -> "No recorded traces yet.\nOpen the map and tap Record trace."
-        }
+        binding.emptyText.text = if (all.isNotEmpty()) "Nothing matches." else "No recorded traces yet.\nOpen the map and tap Record trace."
     }
 
     override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
@@ -144,8 +102,8 @@ class TripsActivity : AppCompatActivity() {
         VisualMode.handle(item, this, VisualMode.Screen.TRIPS) { invalidateOptionsMenu(); adapter.notifyDataSetChanged() } ||
             super.onOptionsItemSelected(item)
 
-    /** A trace's route and flagged devices, loaded once per trace (again while it's still recording). */
-    private class Outline(val points: Int, val route: List<Pair<Double, Double>>, val flagged: List<Pair<Double, Double>>)
+    /** A trace's route, loaded once per trace (again while it's still recording). */
+    private class Outline(val points: Int, val route: List<Pair<Double, Double>>)
     private val outlines = HashMap<Long, Outline>()
 
     /** Visual style: a card per trace with the route's outline and its numbers. */
@@ -169,27 +127,18 @@ class TripsActivity : AppCompatActivity() {
 
         fun bind(t: TripEntity) {
             val live = t.id == TripRecorder.activeTripId
-            val color = if (live) 0xFFB3261E.toInt() else if (t.flaggedCount > 0) 0xFFC8431A.toInt() else accent
+            val color = if (live) 0xFFB3261E.toInt() else accent
             background = VisualMode.card(context, color)
             name.text = (if (live) "● " else "") + t.name
-            name.setTextColor(if (live || t.flaggedCount > 0) color else ChipStyle.onSurface(context))
+            name.setTextColor(if (live) color else ChipStyle.onSurface(context))
             date.text = fmt.format(Date(t.startTime)) + if (live) " · recording now" else ""
             stats.removeAllViews()
-            // A snapshot has no route: just its numbers.
-            route.visibility = if (t.snapshot) View.GONE else View.VISIBLE
-            if (t.snapshot) {
-                stats.addView(VisualMode.chip(context, devicesLabel(t.deviceCount), accent))
-                stats.addView(VisualMode.chip(context, "${t.flaggedCount} flagged", if (t.flaggedCount > 0) 0xFFD0503C.toInt() else accent))
-                boundId = t.id
-                return
-            }
             val mins = ((t.endTime ?: System.currentTimeMillis()) - t.startTime) / 60000
-            listOf(com.rfsentinel.app.util.Units.trip(t.distanceM), String.format(Locale.US, "%d:%02d", mins / 60, mins % 60),
-                devicesLabel(t.deviceCount)).forEach { stats.addView(VisualMode.chip(context, it, accent)) }
-            stats.addView(VisualMode.chip(context, "${t.flaggedCount} flagged", if (t.flaggedCount > 0) 0xFFD0503C.toInt() else accent))
+            listOf(com.rfsentinel.app.util.Units.trip(t.distanceM), String.format(Locale.US, "%d:%02d", mins / 60, mins % 60))
+                .forEach { stats.addView(VisualMode.chip(context, it, accent)) }
             boundId = t.id
             val o = outlines[t.id]
-            route.set(o?.route.orEmpty(), o?.flagged.orEmpty(), color)
+            route.set(o?.route.orEmpty(), color)
             if (o == null || (live && o.points != t.pointCount)) {
                 lifecycleScope.launch {
                     val dao = AppDatabase.getInstance(this@TripsActivity).tripDao()
@@ -197,9 +146,8 @@ class TripsActivity : AppCompatActivity() {
                     // At most ~400 points: plenty for a small outline.
                     val step = (pts.size / 400).coerceAtLeast(1)
                     val line = pts.filterIndexed { i, _ -> i % step == 0 || i == pts.lastIndex }.map { it.lat to it.lon }
-                    val flagged = dao.devices(t.id).filter { it.flagged && it.lat != null && it.lon != null }.map { it.lat!! to it.lon!! }
-                    outlines[t.id] = Outline(t.pointCount, line, flagged)
-                    if (boundId == t.id) route.set(line, flagged, color)
+                    outlines[t.id] = Outline(t.pointCount, line)
+                    if (boundId == t.id) route.set(line, color)
                 }
             }
         }
@@ -207,9 +155,8 @@ class TripsActivity : AppCompatActivity() {
 
     private fun actions(t: TripEntity) {
         val choices = buildList<Pair<String, () -> Unit>> {
-            if (t.snapshot) add("View list" to { open(t) })
-            add("View on map" to { startActivity(Intent(this@TripsActivity, MapActivity::class.java).putExtra(MapActivity.EXTRA_TRIP_ID, t.id)) })
-            add("Export (GPX, KML, GeoJSON, CSV)..." to { Exporter.showTripExport(this@TripsActivity, t.id, snapshot = t.snapshot) })
+            add("View on map" to { open(t) })
+            add("Export (GPX, KML, GeoJSON)..." to { Exporter.showTripExport(this@TripsActivity, t.id) })
             add("Rename" to { rename(t) })
             add("Delete" to { delete(t) })
         }
@@ -222,11 +169,11 @@ class TripsActivity : AppCompatActivity() {
     private fun rename(t: TripEntity) {
         val input = EditText(this).apply { setText(t.name); setSelection(text.length) }
         MaterialAlertDialogBuilder(this)
-            .setTitle(if (t.snapshot) "Rename snapshot" else "Rename trace")
+            .setTitle("Rename trace")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 lifecycleScope.launch {
-                    AppDatabase.getInstance(this@TripsActivity).tripDao().rename(t.id, input.text.toString().trim().ifEmpty { if (t.snapshot) "Snapshot" else "Trace" })
+                    AppDatabase.getInstance(this@TripsActivity).tripDao().rename(t.id, input.text.toString().trim().ifEmpty { "Trace" })
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -241,7 +188,7 @@ class TripsActivity : AppCompatActivity() {
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("Delete \"${t.name}\"?")
-            .setMessage(if (t.snapshot) "The saved device list is deleted from this phone." else "The route and its device list are deleted from this phone.")
+            .setMessage("The route is deleted from this phone.")
             .setPositiveButton("Delete") { _, _ ->
                 lifecycleScope.launch { AppDatabase.getInstance(this@TripsActivity).tripDao().delete(t.id); com.rfsentinel.app.service.SdrTrack.delete(t.id) }
             }

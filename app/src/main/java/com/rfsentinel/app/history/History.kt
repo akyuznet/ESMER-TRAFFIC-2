@@ -23,8 +23,8 @@ data class HistoryEvent(
 object History {
 
     /**
-     * The match log writes a row every ~30 s while a device stays in range, so a
-     * parked camera would dominate the counts. Rows of the same device less than
+     * The match log can write a row every ~30 s while something stays in range, so a
+     * parked camera would dominate the counts. Rows of the same source less than
      * [gapMs] apart are merged into one encounter (keeping the first position).
      */
     fun encounters(events: List<HistoryEvent>, gapMs: Long = 10 * 60_000L): List<HistoryEvent> {
@@ -44,19 +44,6 @@ object History {
             current?.let(out::add)
         }
         return out.sortedByDescending { it.time }
-    }
-
-    /**
-     * [events] (oldest first) cut into runs wherever two in a row are more than [gapMs] apart: the
-     * sightings of one encounter, to link on a map (a line across days would draw a route never taken).
-     */
-    fun runs(events: List<HistoryEvent>, gapMs: Long): List<List<HistoryEvent>> {
-        val out = mutableListOf<MutableList<HistoryEvent>>()
-        for (e in events) {
-            val run = out.lastOrNull()
-            if (run != null && e.time - run.last().time <= gapMs) run += e else out += mutableListOf(e)
-        }
-        return out
     }
 
     /** Encounters per hour of day (0-23), in [zone]. */

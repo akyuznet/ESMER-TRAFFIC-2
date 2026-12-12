@@ -23,9 +23,9 @@ class UpdateAndSpokenTest {
 
     @Test
     fun shortWordsAreShort() {
-        assertEquals("Body cam", Spoken.shortWord(hit(Category.BODY_CAM, "Axon body camera")))
-        assertEquals("Police car", Spoken.shortWord(hit(Category.PUBLIC_SAFETY, "Two-way radio in a possible police vehicle (3 kinds of gear together)")))
-        assertEquals("Police gear", Spoken.shortWord(hit(Category.PUBLIC_SAFETY, "Motorola Solutions equipment")))
+        assertEquals("Plate camera", Spoken.shortWord(hit(Category.ALPR, "Known plate camera ahead")))
+        assertEquals("Police aircraft", Spoken.shortWord(hit(Category.AIRCRAFT, "Police helicopter")))
+        assertEquals("Aircraft circling", Spoken.shortWord(hit(Category.AIRCRAFT, "Aircraft circling low")))
         Category.entries.forEach { c -> assertTrue(Spoken.shortWord(hit(c, "x")).split(' ').size <= 2) }
     }
 

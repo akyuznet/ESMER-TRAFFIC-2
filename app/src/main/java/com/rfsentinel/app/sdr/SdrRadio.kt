@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
  * An RTL-SDR dongle or a HackRF ([SdrDevice]) on an OTG cable, used while scanning as a receive-only radio-activity
  * detector ([RadioWatch]): it sweeps the public-safety bands and reports strong
  * transmissions nearby. Only signal strength per channel is measured. It has its own
- * log ([com.rfsentinel.app.util.HwLogs.sdr], Settings → External hardware → Export a hardware log).
+ * log ([com.rfsentinel.app.util.HwLogs.sdr], Settings → RTL-SDR radio → Export the RTL-SDR log).
  *
  * Or an ADS-B receiver on 1090 MHz ([ModeS], [AdsbTracker]): aircraft heard directly, no internet
  * needed, handed to [onAircraft] every few seconds. Or it finds and follows a P25 trunked-radio

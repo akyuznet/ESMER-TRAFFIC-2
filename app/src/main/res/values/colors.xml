@@ -7,7 +7,6 @@
     <color name="brand_on_highlight">#FFFFFF</color>
     <color name="ic_launcher_background">#0B5C63</color>
 
-    <color name="match_tag_bg">#C8431A</color>
 
     <!-- Radar / graph ink for the standard themes (night variants in values-night). -->
     <color name="scope">#0B5C63</color>

@@ -32,8 +32,8 @@ class AlertCardTest {
     private var looked: Pair<Double, Double>? = null
 
     private fun alert(
-        label: String = "Axon body camera", category: Category = Category.BODY_CAM, confidence: Int = 90, following: Boolean = false,
-        lat: Double? = null, lon: Double? = null, evidence: String = "BWCDEVICE tag in advert payload"
+        label: String = "Police reported", category: Category = Category.POLICE_REPORT, confidence: Int = 90, following: Boolean = false,
+        lat: Double? = null, lon: Double? = null, evidence: String = "Waze report · 3 drivers confirmed it"
     ) = AlertCards.Card("k1", null, label, evidence, category, confidence, following, -58, lat, lon, System.currentTimeMillis())
 
     @Before
@@ -60,17 +60,17 @@ class AlertCardTest {
         card.show(alert())
         assertEquals(View.VISIBLE, b.alertCard.visibility)
         assertEquals("NEARBY", b.alertContext.text.toString())
-        assertEquals("Axon body camera", b.alertTitle.text.toString())
-        assertEquals(Category.BODY_CAM.shortTag, b.alertTag.text.toString())
-        assertTrue(b.alertDetail.text.toString(), b.alertDetail.text.toString().contains("BWCDEVICE"))
+        assertEquals("Police reported", b.alertTitle.text.toString())
+        assertEquals(Category.POLICE_REPORT.shortTag, b.alertTag.text.toString())
+        assertTrue(b.alertDetail.text.toString(), b.alertDetail.text.toString().contains("Waze report"))
         assertTrue(b.alertFooter.text.toString(), b.alertFooter.text.toString().startsWith("Strong match"))
     }
 
     @Test
     fun somethingFollowingYouSaysSo() {
-        card.show(alert(label = "Item tracker", category = Category.TRACKER, following = true))
+        card.show(alert(label = "Vehicle", category = Category.RADIO, following = true))
         assertEquals("FOLLOWING YOU", b.alertContext.text.toString())
-        assertEquals("Following you: Item tracker", b.alertTitle.text.toString())
+        assertEquals("Following you: Vehicle", b.alertTitle.text.toString())
     }
 
     @Test
@@ -110,7 +110,7 @@ class AlertCardTest {
         looked = null
         card.show(alert(lat = null, lon = null))
         b.alertCard.performClick()
-        assertNull("nothing to look at for a device with no position", looked)
+        assertNull("nothing to look at for an alert with no position", looked)
     }
 
     @Test

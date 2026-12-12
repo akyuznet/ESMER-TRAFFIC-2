@@ -8,7 +8,7 @@
         <exclude domain="sharedpref" path="secure_store.xml" />
         <!-- Home, Work, starred and recent destinations: addresses stay on this phone. -->
         <exclude domain="sharedpref" path="nav_places.xml" />
-        <!-- Sentinel Link: this phone's own id and its group; a copy would make two phones the same Sentinel. -->
+        <!-- Left by older versions' Sentinel Link: that phone's own id and its group. -->
         <exclude domain="sharedpref" path="sentinel_link.xml" />
         <!-- Your car's tire-sensor IDs and the P25 control channels found where you live. -->
         <exclude domain="sharedpref" path="sdr_private.xml" />
@@ -16,10 +16,11 @@
         <exclude domain="file" path="trip_sdr/" />
         <!-- Raw SDR captures (Log everything): named with their frequency, and large. -->
         <exclude domain="file" path="sdrraw/" />
-        <!-- Tire sensors paired with Bluetooth devices, with where they were last heard together. -->
+        <!-- Left by older versions: tire sensors paired with Bluetooth devices, with where they were last heard together. -->
         <exclude domain="file" path="tpms_pairs.tsv" />
         <exclude domain="file" path="sdr.log" />
         <exclude domain="file" path="sdr.log.1" />
+        <!-- Left by older versions: the USB WiFi adapter's log. -->
         <exclude domain="file" path="usbwifi.log" />
         <exclude domain="file" path="usbwifi.log.1" />
     </cloud-backup>

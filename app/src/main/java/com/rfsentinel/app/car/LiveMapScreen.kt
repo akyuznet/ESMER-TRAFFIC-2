@@ -19,8 +19,7 @@ import java.util.Date
 
 /**
  * Android Auto (car API 7+): RF Sentinel's own map, which the driver can drag
- * and zoom freely - every device heard around you in the list / radar colours,
- * the known cameras and your position, nothing to select. Beside it: a summary,
+ * and zoom freely - the known cameras and your position, nothing to select. Beside it: a summary,
  * or turn-by-turn guidance to a destination found in OpenStreetMap.
  */
 class LiveMapScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 3_000L, preciseLocation = true) {
@@ -53,7 +52,7 @@ class LiveMapScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 
         val s = Navigator.state
         return if (Navigator.active) listOf("nav", Navigator.status, s?.stepIndex,
             s?.toManeuverM?.let { (it / 10).toInt() }, s?.remainingM?.let { (it / 100).toInt() })
-        else listOf(ScanForegroundService.isRunning, renderer.counts(), renderer.following)
+        else listOf(ScanForegroundService.isRunning, renderer.cameraCount(), renderer.following)
     }
 
     override fun render(): Template {
@@ -75,13 +74,12 @@ class LiveMapScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 
     }
 
     private fun summaryRows(): List<Row> {
-        val (devices, cameras) = renderer.counts()
+        val cameras = renderer.cameraCount()
         return listOf(
-            row(if (ScanForegroundService.isRunning) "$devices device${if (devices == 1) "" else "s"} · $cameras camera${if (cameras == 1) "" else "s"} on the map" else "Not scanning",
+            row(if (ScanForegroundService.isRunning) "$cameras camera${if (cameras == 1) "" else "s"} on the map" else "Not scanning",
                 if (renderer.following) "Drag or pinch the map to look around" else "Tap ◎ to follow the car again"),
             row("Navigate to...", "Search a destination (OpenStreetMap data)",
                 icon = R.drawable.ic_car_navigate, browsable = true) { screenManager.push(DestinationScreen(carContext, this)) },
-            row("Device list", icon = R.drawable.ic_view_list, browsable = true) { screenManager.push(DevicesMapScreen(carContext)) },
             row("Camera list", icon = R.drawable.ic_car_warning, browsable = true) { screenManager.push(NearbyMapScreen(carContext)) }
         )
     }

@@ -26,11 +26,10 @@ class SettingsBackupTest {
     fun aBackupRestoresEveryKindOfSettingAndLeavesTheRest() {
         val main = sp("rf_sentinel_prefs")
         main.edit().putBoolean("map_3d", true).putInt("retention_days", 45).putFloat("map_default_zoom", 16.5f)
-            .putString("map_marker_style", "taxi").putLong("scan_interval_ms", 4000L)
+            .putString("map_marker_style", "taxi").putLong("pager_channel", 4000L)
             .putStringSet("cat_x", setOf("a", "b"))
             .putString("map_center", "1.0,2.0").putBoolean("waze_accepted", true).putLong("alerts_snoozed_until", 99L).commit()
         sp("nav_places").edit().putString("nav_home", "HOME-JSON").putString("recent_destinations", "RECENT").commit()
-        sp("oui_watchlist_prefs").edit().putString("entries", "[rule]").commit()
         val file = SettingsBackup.create(ctx, now = 1_000L)
 
         // Another state of the phone: everything changed, plus things that must survive.
@@ -42,9 +41,8 @@ class SettingsBackupTest {
         assertTrue(r is SettingsBackup.Result.Restored)
         assertTrue(main.getBoolean("map_3d", false)); assertEquals(45, main.getInt("retention_days", 0))
         assertEquals(16.5f, main.getFloat("map_default_zoom", 0f), 0f); assertEquals("taxi", main.getString("map_marker_style", null))
-        assertEquals(4000L, main.getLong("scan_interval_ms", 0L)); assertEquals(setOf("a", "b"), main.getStringSet("cat_x", null))
+        assertEquals(4000L, main.getLong("pager_channel", 0L)); assertEquals(setOf("a", "b"), main.getStringSet("cat_x", null))
         assertFalse("a setting the backup does not have goes back to its default", main.contains("stale_setting"))
-        assertEquals("[rule]", sp("oui_watchlist_prefs").getString("entries", null))
         assertEquals("HOME-JSON", sp("nav_places").getString("nav_home", null))
         // Never part of it: where the map was, acknowledgements, snoozes, recent places.
         assertEquals("9.0,9.0", main.getString("map_center", null))
@@ -54,13 +52,12 @@ class SettingsBackupTest {
 
     @Test
     fun theFileNeverCarriesSecretsOrState() {
-        sp("rf_sentinel_prefs").edit().putString("map_center", "1.0,2.0").putBoolean("waze_direct_accepted", true).putString("live_export_tree", "content://x")
-            .putString("tracker_follow_paused_until", "5").putBoolean("sound_enabled", true).commit()
+        sp("rf_sentinel_prefs").edit().putString("map_center", "1.0,2.0").putBoolean("waze_direct_accepted", true)
+            .putBoolean("sound_enabled", true).commit()
         sp("secure_store").edit().putString("owninja_key", "SECRET-VALUE").commit()
         sp("nav_places").edit().putString("recent_destinations", "RECENT").commit()
-        sp("tracker_mutes").edit().putString("mutes", "AA:BB").commit()
         val file = SettingsBackup.create(ctx)
-        for (bad in listOf("SECRET-VALUE", "map_center", "waze_direct_accepted", "live_export_tree", "RECENT", "tracker_follow_paused_until", "AA:BB"))
+        for (bad in listOf("SECRET-VALUE", "map_center", "waze_direct_accepted", "RECENT"))
             assertFalse("$bad is not in the backup", file.contains(bad))
         assertTrue(file.contains("sound_enabled"))
         val root = JSONObject(file)
@@ -89,45 +86,21 @@ class SettingsBackupTest {
         val main = sp("rf_sentinel_prefs")
         main.edit().clear().putInt("retention_days", 45).commit()
         sp("nav_places").edit().putString("nav_home", "HOME").commit()
-        sp("oui_watchlist_prefs").edit().putString("entries", "[rule]").commit()
         val file = SettingsBackup.create(ctx)
         val found = SettingsBackup.inspect(file) as SettingsBackup.Inspect.Ok
-        assertEquals(listOf(SettingsBackup.Section.SETTINGS, SettingsBackup.Section.WATCHLIST, SettingsBackup.Section.WHITELIST,
-            SettingsBackup.Section.PLACES, SettingsBackup.Section.FLOATING), found.sections)
+        assertEquals(listOf(SettingsBackup.Section.SETTINGS, SettingsBackup.Section.PLACES, SettingsBackup.Section.FLOATING), found.sections)
         main.edit().putInt("retention_days", 7).commit()
         sp("nav_places").edit().putString("nav_home", "ELSEWHERE").commit()
-        sp("oui_watchlist_prefs").edit().putString("entries", "[mine]").commit()
 
-        SettingsBackup.restore(ctx, file, setOf(SettingsBackup.Section.WATCHLIST, SettingsBackup.Section.PLACES))
+        SettingsBackup.restore(ctx, file, setOf(SettingsBackup.Section.PLACES))
         assertEquals("settings not ticked: untouched", 7, main.getInt("retention_days", 0))
-        assertEquals("[rule]", sp("oui_watchlist_prefs").getString("entries", null))
         assertEquals("HOME", sp("nav_places").getString("nav_home", null))
-    }
-
-    @Test
-    fun theWhitelistTravelsInTheBackup() {
-        sp("trust_rules").edit().putString("rules", "[RULE]").commit()
-        sp("trusted_networks").edit().putString("rules", "[NET]").commit()
-        val mine = listOf(com.rfsentinel.app.data.WhitelistEntity("AA:BB:CC:00:11:22", "my watch"), com.rfsentinel.app.data.WhitelistEntity("11:22:33:44:55:66"))
-        val file = SettingsBackup.create(ctx, whitelist = mine)
-        sp("trust_rules").edit().clear().commit(); sp("trusted_networks").edit().clear().commit()
-
-        val r = SettingsBackup.restore(ctx, file, setOf(SettingsBackup.Section.WHITELIST)) as SettingsBackup.Result.Restored
-        assertEquals(mine, r.whitelist)
-        assertEquals("[RULE]", sp("trust_rules").getString("rules", null))
-        assertEquals("[NET]", sp("trusted_networks").getString("rules", null))
-        assertNull("not ticked: the table is left", (SettingsBackup.restore(ctx, file, setOf(SettingsBackup.Section.SETTINGS)) as SettingsBackup.Result.Restored).whitelist)
-        // A backup from before the whitelist was in it leaves the table alone.
-        val old = JSONObject(file).apply { remove("whitelist") }.toString()
-        assertNull((SettingsBackup.restore(ctx, old) as SettingsBackup.Result.Restored).whitelist)
-        val bad = JSONObject(file).put("whitelist", org.json.JSONArray().put(JSONObject().put("note", "no mac"))).toString()
-        assertTrue(SettingsBackup.restore(ctx, bad) is SettingsBackup.Result.Refused)
     }
 
     @Test
     fun aDeviceExportIsNotTakenForABackup() {
         val export = """{"exportedBy":"RF Sentinel 2.46.0","sessionDevices":[],"deviceHistory":[],"matchLog":[],"watchlist":[]}"""
-        assertTrue((SettingsBackup.inspect(export) as SettingsBackup.Inspect.Bad).why.contains("Import device history"))
+        assertTrue((SettingsBackup.inspect(export) as SettingsBackup.Inspect.Bad).why.contains("not a settings backup"))
     }
 
     @Test

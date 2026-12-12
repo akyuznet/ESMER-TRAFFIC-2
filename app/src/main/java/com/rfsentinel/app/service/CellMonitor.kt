@@ -208,10 +208,10 @@ class CellMonitor(private val context: Context) {
         /** The cell memory is written every this many checks (~5 min), and when scanning stops. */
         private const val SAVE_EVERY = 20
 
-        /** Set by "Forget device history": a running monitor empties its cell memory too. */
+        /** Set by [forget]: a running monitor empties its cell memory too. */
         @Volatile private var forgetCells = false
 
-        /** Erases the remembered cells (which towers you were near) - with the device history. */
+        /** Erases the remembered cells (which towers you were near). Nothing calls it since Forget device history was removed. */
         fun forget(context: Context) {
             forgetCells = true
             runCatching { java.io.File(context.filesDir, "known_cells.txt").delete() }

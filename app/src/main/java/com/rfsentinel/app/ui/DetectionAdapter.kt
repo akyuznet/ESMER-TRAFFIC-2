@@ -9,14 +9,12 @@ import com.rfsentinel.app.data.DetectionEntity
 import com.rfsentinel.app.databinding.ItemDetectionBinding
 import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.detect.Tier
-import com.rfsentinel.app.util.ProximityUtil
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
 class DetectionAdapter(
-    private val onClick: (DetectionEntity) -> Unit,
-    private val onLongClick: ((DetectionEntity) -> Unit)? = null
+    private val onClick: (DetectionEntity) -> Unit
 ) : ListAdapter<DetectionEntity, DetectionAdapter.VH>(object : DiffUtil.ItemCallback<DetectionEntity>() {
     override fun areItemsTheSame(a: DetectionEntity, b: DetectionEntity) =
         if (a.id == 0L && b.id == 0L) a.mac == b.mac else a.id == b.id
@@ -88,7 +86,7 @@ class DetectionAdapter(
         val parts = mutableListOf<String>()
         category?.let { parts += it.shortTag }
         if (item.confidence > 0) parts += "${Tier.of(item.confidence).label} ${item.confidence}%"
-        parts += "${item.heardBy ?: item.source} ${ProximityUtil.band(item.rssi)} ${item.rssi} dBm"
+        parts += (item.heardBy ?: item.source) + if (item.rssi != 0) " ${item.rssi} dBm" else ""
         item.radio?.let { parts += it }
         parts += fmt.format(Date(item.timestamp))
         if (item.latitude != null) parts += String.format(Locale.US, "📍 %.4f, %.4f", item.latitude, item.longitude)
@@ -96,6 +94,5 @@ class DetectionAdapter(
         holder.binding.metaText.text = if (size == com.rfsentinel.app.util.Prefs.ListSize.DENSE) "$who  ·  " + parts.joinToString(" · ")
             else parts.joinToString(" · ")
         holder.itemView.setOnClickListener { onClick(item) }
-        holder.itemView.setOnLongClickListener(onLongClick?.let { f -> android.view.View.OnLongClickListener { f(item); true } })
     }
 }

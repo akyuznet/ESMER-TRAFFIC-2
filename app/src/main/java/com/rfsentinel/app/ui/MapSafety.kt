@@ -2,7 +2,6 @@ package com.rfsentinel.app.ui
 
 import android.content.Context
 import android.content.pm.PackageManager
-import com.rfsentinel.app.util.Prefs
 import org.maplibre.android.RenderingEngine
 
 /**
@@ -10,8 +9,9 @@ import org.maplibre.android.RenderingEngine
  * is marked on disk before it begins ([arm]) and cleared a few seconds after the map says it is ready (or the screen
  * pauses normally, [disarm]). If the next launch finds the mark still there the app died in it, and [recover]
  * steps down once at a time: the first time it makes the OpenFreeMap map use the OpenGL renderer instead of
- * Vulkan (a phone that claims Vulkan but cannot run it), the next time it takes the map off the main screen so
- * the rest of the app opens. The screens tell the user either way.
+ * Vulkan (a phone that claims Vulkan but cannot run it), after that it reports [Recovery.MAP_OFF]: the full screen
+ * map and trip history ask before starting the map, the floating map is switched off. The main screen always
+ * opens on the map.
  *
  * (A phone whose graphics or native map libraries cannot run the map would otherwise crash again each time
  * the saved view, which includes the map, is restored - until the app's data is cleared.)
@@ -66,8 +66,8 @@ internal object MapSafety {
 
     /**
      * If the last start-up never finished: forgets the mark and counts it. The first time for the OpenFreeMap map
-     * it switches it to OpenGL and leaves the map where it is ([Recovery.OPENGL]); otherwise it takes the map out of
-     * the saved main screen view (the list is the way back when it was the only one, [Recovery.MAP_OFF]).
+     * it switches it to OpenGL and leaves the map where it is ([Recovery.OPENGL]); otherwise [Recovery.MAP_OFF]
+     * (the main screen still shows the map; the screens that can do without it ask first).
      */
     fun recover(context: Context): Recovery {
         if (!crashedLastTime(context)) return Recovery.NONE
@@ -78,8 +78,6 @@ internal object MapSafety {
             return Recovery.OPENGL
         }
         edit.commit()
-        val panes = Prefs.viewPanes(context)
-        if ("map" in panes) Prefs.setViewPanes(context, panes - "map")
         return Recovery.MAP_OFF
     }
 

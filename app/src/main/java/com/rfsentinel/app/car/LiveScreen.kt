@@ -64,10 +64,10 @@ abstract class SafeScreen(carContext: CarContext) : Screen(carContext) {
         .setSingleList(itemList(rows, noItems)).apply { actions?.let { setActionStrip(it) } }.build()
 
     protected fun mapTemplate(
-        title: String, rows: List<Row>, action: Action, location: Location? = null, noItems: String? = null
+        title: String, rows: List<Row>, action: Action? = null, location: Location? = null, noItems: String? = null
     ): PlaceListMapTemplate = PlaceListMapTemplate.Builder()
         .setTitle(title).setHeaderAction(Action.BACK).setCurrentLocationEnabled(location != null)
-        .setActionStrip(ActionStrip.Builder().addAction(action).build())
+        .apply { action?.let { setActionStrip(ActionStrip.Builder().addAction(it).build()) } }
         .setItemList(itemList(rows, noItems)).apply {
             location?.let { setAnchor(Place.Builder(CarLocation.create(it.latitude, it.longitude)).build()) }
         }.build()
@@ -119,7 +119,7 @@ abstract class SafeScreen(carContext: CarContext) : Screen(carContext) {
 abstract class LiveScreen(
     carContext: CarContext,
     private val periodMs: Long = 3_000L,
-    /** Map screens: precise GPS while shown, so devices are placed where they were heard. */
+    /** Map screens: precise GPS while shown. */
     preciseLocation: Boolean = false
 ) : SafeScreen(carContext) {
 

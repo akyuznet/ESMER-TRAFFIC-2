@@ -1,6 +1,5 @@
 package com.rfsentinel.app.settings
 
-import android.bluetooth.le.ScanSettings
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -25,7 +24,6 @@ import com.rfsentinel.app.R
 import com.rfsentinel.app.data.AppDatabase
 import com.rfsentinel.app.databinding.ActivitySettingsBinding
 import com.rfsentinel.app.detect.Category
-import com.rfsentinel.app.oui.OuiWatchlist
 import com.rfsentinel.app.service.ScanForegroundService
 import com.rfsentinel.app.usb.UsbPick
 import com.rfsentinel.app.util.Prefs
@@ -50,33 +48,14 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        private const val FORGET_OUI_SPY = "Forget the paired board"
-        /** The unit after each Watch this place field. */
-        private val PLACE_UNITS = mapOf("learn_min" to "min", "min_rssi" to "dBm", "new_window_s" to "s", "gone_min" to "min",
-            "back_min" to "min", "radius_m" to "m", "jump_db" to "dB", "jumps" to "times")
-        /** The widest unit in Trackers & followers: every field there gets its width, so they line up. */
-        private const val PLACE_UNIT_WIDEST = "times"
         /** Opens Settings on one section (expanded and scrolled to): e.g. [SECTION_MAP] from the map. */
         const val EXTRA_SECTION = "open_section"
         const val SECTION_MAP = "map"
         const val SECTION_NAV = "navigation"
-        const val SECTION_DATA = "data"
         const val SECTION_RADIO = "radio"
 
         /** Settings opened on the RTL-SDR radio section, for screens that need a scan ticked there. */
         fun openRadio(from: android.content.Context) = from.startActivity(Intent(from, SettingsActivity::class.java).putExtra(EXTRA_SECTION, SECTION_RADIO))
-        private const val PRESETS_INFO = "Adds lists of equipment known to be used by police in that region. The built-in detection " +
-            "(body cams, Flock, drones, trackers, glasses) works everywhere.\n\n" +
-            "Global: body cams (Axon, Zepcam, WatchGuard...), Flock, ShotSpotter, traffic cameras, radios.\n" +
-            "Canada: adds Cyberkar in-car systems, Getac body cams, Genetec plate readers.\n" +
-            "France: Motorola VB400 body cams of the Police nationale and Gendarmerie, Zepcam, TETRAPOL radios.\n" +
-            "United Kingdom: Motorola and Axon body cams, Sepura / Motorola Airwave radios, Jenoptik ANPR cameras.\n" +
-            "Portugal: Motorola SIRESP radios of PSP, GNR and INEM.\n" +
-            "Germany: Motorola VB400 body cams, Motorola and Sepura BOS digital radios.\n" +
-            "Spain: Axon body cams of the Policia Nacional, Teltronic radios.\n" +
-            "Italy: Leonardo / Selex police radios, Selea and Elsag plate readers.\n" +
-            "Netherlands: Zepcam body cams.\n" +
-            "Sweden: Axon body cams of the Swedish police, Sepura and Airbus Rakel radios."
         const val WAZE_WARNING_SHORT = "Use at your own risk. Reports come from third-party services ESMER TRAFFIC doesn't run or endorse " +
             "(OpenWeb Ninja with your own key, or Waze itself); your account, your responsibility."
         const val WAZE_WARNING = "Waze police reports are read through OpenWeb Ninja's Waze API with your own API key.\n\n" +
@@ -100,9 +79,6 @@ class SettingsActivity : AppCompatActivity() {
          * (possibly twice: ours + AppCompat's night-mode switch).
          */
         private var resumeScroll: Int? = null
-        private val SCAN_MODES = intArrayOf(
-            ScanSettings.SCAN_MODE_LOW_LATENCY, ScanSettings.SCAN_MODE_BALANCED, ScanSettings.SCAN_MODE_LOW_POWER
-        )
     }
     private lateinit var binding: ActivitySettingsBinding
     private var stopObservingPrefetch: (() -> Unit)? = null
@@ -117,8 +93,6 @@ class SettingsActivity : AppCompatActivity() {
         }
         list += f
     }
-    private var airTagSwitch: SwitchMaterial? = null
-    private var flockSwitch: SwitchMaterial? = null
     private var mappedCamerasSwitch: SwitchMaterial? = null
     /** What a switch last held. A default that follows another setting is written only once you move the switch. */
     private val switchWas = HashMap<SwitchMaterial, Boolean>()
@@ -126,13 +100,6 @@ class SettingsActivity : AppCompatActivity() {
     private var wazeKeyInput: android.widget.EditText? = null
     private var aircraftStatusText: android.widget.TextView? = null
     private var wazeStatusText: android.widget.TextView? = null
-
-    /** Watch this place's number fields, by their [Prefs.PLACE_LIMITS] key. */
-    private val placeFields get() = listOf(
-        "learn_min" to binding.placeLearnInput, "min_rssi" to binding.placeRssiInput, "new_window_s" to binding.placeNewInput,
-        "gone_min" to binding.placeGoneInput, "back_min" to binding.placeBackInput, "radius_m" to binding.placeRadiusInput,
-        "jump_db" to binding.placeJumpInput, "jumps" to binding.placeJumpsInput,
-    )
 
     private fun SwitchMaterial.bindLive(on: Boolean, save: (Boolean) -> Unit) {
         isChecked = on
@@ -232,145 +199,6 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setP25Transcribe(this, on); com.rfsentinel.app.sdr.P25Transcribe.enabled = on
     }
 
-    private val connectPermission = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) chooseCarDevices()
-        else Toast.makeText(this, "Needed to recognise your car's Bluetooth", Toast.LENGTH_LONG).show()
-    }
-
-    private fun hasConnectPermission() = android.os.Build.VERSION.SDK_INT < 31 ||
-        checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
-    /** Lists paired Bluetooth devices so the user can tick their car(s). */
-    @android.annotation.SuppressLint("MissingPermission") // checked by hasConnectPermission()
-    private fun chooseCarDevices() {
-        if (!hasConnectPermission()) {
-            connectPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT); return
-        }
-        val adapter = (getSystemService(BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter
-        val paired = runCatching { adapter?.bondedDevices?.toList() }.getOrNull().orEmpty()
-            .sortedBy { runCatching { it.name }.getOrNull() ?: it.address }
-        if (paired.isEmpty()) {
-            Toast.makeText(this, "No paired Bluetooth devices - pair your car first", Toast.LENGTH_LONG).show(); return
-        }
-        val chosen = Prefs.carDevices(this).toMutableSet()
-        val labels = paired.map { d ->
-            val car = d.bluetoothClass?.deviceClass.let {
-                it == android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO ||
-                    it == android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE
-            }
-            (runCatching { d.name }.getOrNull() ?: d.address) + if (car) "  (car audio)" else ""
-        }.toTypedArray()
-        val checked = paired.map { it.address in chosen }.toBooleanArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Which Bluetooth is your car?")
-            .setMultiChoiceItems(labels, checked) { _, i, on ->
-                if (on) chosen += paired[i].address else chosen -= paired[i].address
-            }
-            .setPositiveButton("Save") { _, _ ->
-                Prefs.setCarDevices(this, chosen)
-                updateCarDevicesText()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    /** Lists the phone's music apps (those with a media service or Play button receiver) to start in the car. */
-    private fun chooseMusicApp() {
-        val apps = com.rfsentinel.app.receiver.CarMusic.apps(this)
-        if (apps.isEmpty()) {
-            Toast.makeText(this, "No music app found on this phone", Toast.LENGTH_LONG).show()
-            binding.carMusicSwitch.isChecked = Prefs.carMusicApp(this) != null && binding.carMusicSwitch.isChecked
-            return
-        }
-        val current = apps.indexOfFirst { it.first == Prefs.carMusicApp(this) }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Music app to play in the car")
-            .setSingleChoiceItems(apps.map { it.second }.toTypedArray(), current) { d, i ->
-                Prefs.setCarMusicApp(this, apps[i].first)
-                binding.carMusicSwitch.isChecked = true
-                if (Prefs.carDevices(this).isEmpty()) chooseCarDevices()
-                updateMusicButton()
-                d.dismiss()
-            }
-            .setNegativeButton("Cancel") { _, _ -> if (Prefs.carMusicApp(this) == null) binding.carMusicSwitch.isChecked = false }
-            .show()
-    }
-
-    private fun editIgnoredSsids() {
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val input = android.widget.EditText(this).apply {
-            setText(Prefs.ignoredSsidWords(this@SettingsActivity).joinToString("\n"))
-            hint = "One word per line, e.g. Rogers"
-            minLines = 3; maxLines = 10; gravity = android.view.Gravity.TOP
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            androidx.core.view.ViewCompat.setImportantForAutofill(this, View.IMPORTANT_FOR_AUTOFILL_NO)
-        }
-        val picked = Prefs.ignoredSsidPresets(this)
-        val presets = Prefs.ISP_PRESETS.map { (region, words) ->
-            region to com.google.android.material.checkbox.MaterialCheckBox(this).apply {
-                text = "$region telecoms\n" + words.joinToString(", ")
-                isChecked = region in picked
-            }
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Ignored network names")
-            .setMessage("WiFi networks whose name contains one of these words are never flagged.")
-            .setView(android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                setPadding(pad, 0, pad, 0)
-                presets.forEach { addView(it.second) }
-                addView(input)
-            })
-            .setPositiveButton("Save") { _, _ ->
-                Prefs.setIgnoredSsidPresets(this, presets.filter { it.second.isChecked }.map { it.first }.toSet())
-                Prefs.setIgnoredSsidWords(this, input.text.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct())
-                updateIgnoredSsidsButton()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun updateIgnoredSsidsButton() {
-        val n = Prefs.ignoredSsidAll(this).size
-        binding.ignoredSsidsButton.text = if (n == 0) "Ignored network names" else "Ignored network names · $n"
-    }
-
-    private fun updateMusicButton() {
-        val app = Prefs.carMusicApp(this)
-        binding.carMusicButton.text = app?.let { "Music app: " + com.rfsentinel.app.receiver.CarMusic.label(this, it) } ?: "Choose music app"
-        binding.carMusicButton.shownIf(binding.carMusicSwitch.isChecked)
-    }
-
-    @android.annotation.SuppressLint("MissingPermission")
-    private fun updateCarDevicesText() {
-        val chosen = Prefs.carDevices(this)
-        val names = if (hasConnectPermission()) {
-            val bonded = runCatching {
-                (getSystemService(BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter?.bondedDevices
-            }.getOrNull().orEmpty()
-            chosen.map { a -> bonded.firstOrNull { it.address == a }?.let { runCatching { it.name }.getOrNull() } ?: a }
-        } else chosen.toList()
-        binding.carDevicesText.text = "Car: " + names.joinToString()
-        binding.carDevicesText.shownIf(names.isNotEmpty())
-    }
-
-    /** Ignored trackers (long-press a tracker > Ignore this tracker) and a paused follow warning. */
-    private fun updateTrackerIgnoreText() {
-        val n = com.rfsentinel.app.data.TrackerMutes.count(this)
-        val until = Prefs.trackerFollowPausedUntil(this)
-        val paused = until > System.currentTimeMillis()
-        val parts = buildList {
-            if (n > 0) add("$n ignored tracker${if (n == 1) "" else "s"}")
-            if (paused) add("follow warnings paused until " +
-                java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(until)))
-        }
-        binding.trackerIgnoreText.text = parts.joinToString("; ")
-        binding.trackerIgnoreText.shownIf(parts.isNotEmpty())
-        binding.trackerIgnoreButton.shownIf(n > 0 || paused)
-    }
-
     /** Known cameras silenced from the map (tap a camera > Ignore alerts). */
     private fun updateIgnoredCamerasText() {
         val n = com.rfsentinel.app.alpr.IgnoredCameras.count(this)
@@ -379,15 +207,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.ignoredCamerasButton.shownIf(n > 0)
     }
 
-    private fun presetSwitches() = mapOf(
-        "global" to binding.presetGlobal, "canada" to binding.presetCanada, "us" to binding.presetUs,
-        "france" to binding.presetFrance, "uk" to binding.presetUk, "portugal" to binding.presetPortugal,
-        "germany" to binding.presetGermany, "spain" to binding.presetSpain, "italy" to binding.presetItaly,
-        "netherlands" to binding.presetNetherlands,
-        "sweden" to binding.presetSweden
-    )
-
-    /** ESP32 boards on USB (OUI-Spy / GhostESP / Marauder) and an OUI-SPY board over Bluetooth. */
     /** Speed, voice and a test button for spoken alerts; changes apply right away. */
     private fun setupVoiceControls() {
         val voice = com.rfsentinel.app.util.Voice
@@ -457,35 +276,11 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** Each hardware log's status now, for its export (no broker name or IP address). */
-    private fun hwStatus(log: com.rfsentinel.app.util.HwLog): String = com.rfsentinel.app.util.HwLogs.status(log)
-
-    /** [log]'s export: plugged-in USB devices too for the hardware on USB. */
+    /** [log]'s export, with the USB devices plugged in. */
     private fun hwReport(log: com.rfsentinel.app.util.HwLog): String = com.rfsentinel.app.util.HwLogs.report(this, log)
 
-    /** External hardware › Export a hardware log: pick one; each piece of hardware has its own log. */
-    private fun pickHardwareLog() {
-        val logs = com.rfsentinel.app.util.HwLogs.all
-        val names = logs.map { if (it.isEmpty(this)) "${it.title} · empty" else it.title }.toTypedArray()
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Export a hardware log")
-            .setItems(names) { _, i ->
-                val log = logs[i]
-                shareLog(log.file.removeSuffix(".log"), "ESMER TRAFFIC ${log.title} log") { hwReport(log) }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    /** External hardware › Export all hardware logs: every log in one file, the ones with something in them. */
-    private fun exportAllHardwareLogs() = shareLog("hardware", "ESMER TRAFFIC hardware logs") {
-        val logs = com.rfsentinel.app.util.HwLogs.all
-        val used = logs.filterNot { it.isEmpty(this) }
-        val sb = StringBuilder("ESMER TRAFFIC - all hardware logs\n")
-        sb.append("Empty: ${logs.filter { it.isEmpty(this) }.joinToString { it.title }.ifEmpty { "none" }}\n")
-        for (log in used) sb.append("\n").append("=".repeat(60)).append("\n").append(hwReport(log))
-        sb.toString()
-    }
+    /** RTL-SDR radio › Export the RTL-SDR log: one file to send to the developer. */
+    private fun exportSdrLog() = shareLog("sdr", "ESMER TRAFFIC RTL-SDR log") { hwReport(com.rfsentinel.app.util.HwLogs.sdr) }
 
     /** Writes [text] to a .txt file and offers to send it (email, messages, Drive...): for testers without adb. */
     private fun shareLog(name: String, subject: String, text: () -> String) {
@@ -505,39 +300,6 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** Starts or stops the .pcap recording of what the USB WiFi adapter / V2X board hears; stopping offers to share it. */
-    private fun togglePcap() {
-        val rec = com.rfsentinel.app.usb.PcapRecorder
-        if (rec.active) {
-            rec.stop()
-            updatePcap()
-            sharePcap()
-            return
-        }
-        if (!com.rfsentinel.app.service.ScanForegroundService.isRunning) {
-            Toast.makeText(this, "Start scanning with the adapter or V2X board plugged in, then record", Toast.LENGTH_LONG).show()
-            return
-        }
-        val dir = com.rfsentinel.app.util.Exporter.exportsDir(this)
-        // Only the newest recording is kept: they get big.
-        dir.listFiles { f -> f.name.endsWith(".pcap") }?.forEach { it.delete() }
-        val file = java.io.File(dir, "rfsentinel-${com.rfsentinel.app.util.Exporter.stamp()}.pcap")
-        if (!rec.start(file)) { Toast.makeText(this, "Couldn't create the recording file", Toast.LENGTH_SHORT).show(); return }
-        Toast.makeText(this, "Recording - frames are saved as they're heard; it stops when scanning does", Toast.LENGTH_LONG).show()
-        updatePcap()
-    }
-
-    private fun sharePcap() {
-        val file = com.rfsentinel.app.usb.PcapRecorder.file?.takeIf { it.exists() && it.length() > 24 } ?: run {
-            Toast.makeText(this, "Nothing was recorded (no frames heard)", Toast.LENGTH_SHORT).show(); return
-        }
-        val uri = runCatching { androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file) }.getOrNull() ?: return
-        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/vnd.tcpdump.pcap")
-            .putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, "ESMER TRAFFIC capture ${file.name}")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share .pcap recording"))
-    }
-
     /** RTL-SDR radio › Record P25 voice calls: the kept .wav files, to send. */
     private fun shareRawSdr() {
         val files = com.rfsentinel.app.sdr.P25Record.rawFiles(this)
@@ -551,37 +313,7 @@ class SettingsActivity : AppCompatActivity() {
         com.rfsentinel.app.util.Exporter.shareFiles(this, files, "audio/wav", "ESMER TRAFFIC P25 recordings (${files.size})", "Share P25 recordings")
     }
 
-    /** The recording's size and frame count, refreshed every second while it runs. */
-    private fun updatePcap() {
-        if (isFinishing || isDestroyed) return
-        val rec = com.rfsentinel.app.usb.PcapRecorder
-        val file = rec.file?.takeIf { it.exists() }
-        val mb = String.format(java.util.Locale.US, "%.1f MB", rec.bytes / 1_048_576.0)
-        binding.pcapText.text = when {
-            rec.active -> "● Recording · ${rec.frames} frames · $mb"
-            file != null -> "Last recording: ${rec.frames} frames · $mb" + (rec.stoppedBecause?.let { " · stopped: $it" } ?: "")
-            else -> "Record what the USB WiFi adapter or V2X board hears, for Wireshark"
-        }
-        binding.pcapButton.text = if (rec.active) "Stop and share" else "Record frames"
-        binding.pcapShareButton.shownIf(!rec.active && file != null)
-        binding.pcapText.removeCallbacks(pcapTicker)
-        if (rec.active) binding.pcapText.postDelayed(pcapTicker, 1_000)
-    }
-    private val pcapTicker = Runnable { updatePcap() }
-
-    private fun updateLinkStatus() {
-        val link = com.rfsentinel.app.link.LinkStore
-        val n = link.members(this).size
-        binding.linkStatusText.text = when {
-            !link.hasGroup(this) -> "Not linked to other phones"
-            !link.enabled(this) -> "Bluetooth sharing off"
-            else -> com.rfsentinel.app.link.PhoneLink.status.ifBlank {
-                "$n Sentinel${if (n == 1) "" else "s"} in the group · links while scanning"
-            }
-        }
-    }
-
-    /** External hardware: the drop-downs picking which adapter each driver uses ([com.rfsentinel.app.usb.UsbPick]). */
+    /** RTL-SDR radio: the drop-down picking which radio the SDR driver uses ([com.rfsentinel.app.usb.UsbPick]). */
     private val usbPickRows = ArrayList<View>()
 
     /** Rebuilt on every return to Settings, so they list what's plugged in now. */
@@ -599,7 +331,6 @@ class SettingsActivity : AppCompatActivity() {
             val row = choiceRow(label, names, ids.indexOf(saved)) { i ->
                 if (ids[i] == Prefs.usbPick(this, kind.key)) return@choiceRow
                 Prefs.setUsbPick(this, kind.key, ids[i], names[i].removeSuffix(" · unplugged"))
-                if (kind == UsbPick.Kind.BT) com.rfsentinel.app.usb.UsbBluetooth.pickChanged(this)
             }
             val parent = under.parent as android.view.ViewGroup
             val at = parent.indexOfChild(under) + 1
@@ -607,178 +338,12 @@ class SettingsActivity : AppCompatActivity() {
             info(row, "$about Only one runs at a time. Two of the same model can't be told apart: the first one found is used.", label)
             usbPickRows += parent.getChildAt(at)
         }
-        add(UsbPick.Kind.WIFI, binding.usbWifiText, "WiFi adapter", "Auto uses every supported USB WiFi adapter that is plugged in, " +
-            "at the same time: they share the channels between them, so two adapters come back to each channel twice as often, four four " +
-            "times. Several adapters need a powered USB hub. Pick one to use only that model. A new pick starts the next time scanning starts.")
-        add(UsbPick.Kind.BT, binding.usbBtText, "Bluetooth adapter", "Which USB Bluetooth adapter to use when more than one is " +
-            "plugged in. A combo WiFi + Bluetooth adapter (like the ALFA AWUS036AXML) only has the small antenna inside its " +
-            "case for Bluetooth, so Auto takes a Bluetooth-only dongle first. A new pick takes over right away while scanning.")
         add(UsbPick.Kind.SDR, binding.sdrStatusText, "SDR", "Which RTL-SDR or HackRF to use when more than one is plugged in. " +
             "Auto takes the first one found. A new pick starts the next time scanning starts.")
     }
 
-    private fun updateEspStatus() {
-        val s = com.rfsentinel.app.esp.EspBoards.status
-        binding.espStatusText.text = s.ifBlank { "ESP32 board on USB: not connected" }
-        binding.usbWifiText.text = com.rfsentinel.app.usb.UsbWifi.status.ifBlank { "USB WiFi adapter: not connected" }
-        binding.usbBtText.text = com.rfsentinel.app.usb.UsbBluetooth.status.ifBlank {
-            if (Prefs.usbBluetooth(this)) "USB Bluetooth adapter: not connected" else "USB Bluetooth adapter: off"
-        }
+    private fun updateSdrStatus() {
         binding.sdrStatusText.text = com.rfsentinel.app.sdr.SdrRadio.status.ifBlank { "RTL-SDR / HackRF: not connected" }
-        val board = Prefs.ouiSpyBoard(this)
-        binding.ouiSpyText.text = if (board == null) "OUI-SPY over Bluetooth: not paired"
-        else com.rfsentinel.app.esp.OuiSpyBle.status.ifBlank { "OUI-SPY $board: connects while scanning" }
-        binding.ouiSpyButton.text = if (board == null) "Pair OUI-SPY board" else "Change or forget OUI-SPY board"
-        val radio = Prefs.meshRadio(this)
-        binding.meshRadioText.text = if (radio == null) "Mesh radio over Bluetooth: not paired"
-        else com.rfsentinel.app.esp.MeshBle.status.ifBlank { "Mesh radio: connects while scanning" }
-        binding.meshRadioButton.text = if (radio == null) "Pair mesh radio" else "Change or forget mesh radio"
-    }
-
-    private val meshConnectPermission = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) pairMeshRadio() }
-
-    /** Picks the Meshtastic or MeshCore radio whose heard nodes go on the map. */
-    private fun pairMeshRadio() {
-        if (!com.rfsentinel.app.esp.OuiSpyBle.canConnect(this)) {
-            meshConnectPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT); return
-        }
-        val looking = MaterialAlertDialogBuilder(this)
-            .setTitle("Looking for mesh radios…")
-            .setMessage("Keep the radio powered and close by. A radio connected to another app doesn't show up.")
-            .setNegativeButton("Cancel", null)
-            .show()
-        com.rfsentinel.app.esp.MeshBle.find(this) { found ->
-            if (!looking.isShowing || isFinishing || isDestroyed) return@find
-            looking.dismiss()
-            val current = Prefs.meshRadio(this)
-            val labels = found.map { "${it.name ?: "Mesh radio"}  (${it.address}, ${it.rssi} dBm)" }.toMutableList()
-            if (current != null) labels += "Forget the paired radio"
-            if (labels.isEmpty()) {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("No mesh radio found")
-                    .setMessage("Check that it has power, its Bluetooth is on, and the Meshtastic or MeshCore app isn't connected to it.")
-                    .setPositiveButton("Try again") { _, _ -> pairMeshRadio() }
-                    .setNegativeButton("OK", null)
-                    .show()
-                return@find
-            }
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Which mesh radio?")
-                .setItems(labels.toTypedArray()) { _, i ->
-                    if (i < found.size) {
-                        Prefs.setMeshRadio(this, found[i].address)
-                        com.rfsentinel.app.link.MeshNode.pair(this, found[i].address)
-                    } else {
-                        Prefs.setMeshRadio(this, null)
-                        com.rfsentinel.app.esp.MeshBle.stop()
-                    }
-                    updateEspStatus()
-                    if (com.rfsentinel.app.service.ScanForegroundService.isRunning) com.rfsentinel.app.service.ScanForegroundService.start(this)
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-    }
-
-    private val ouiSpyConnectPermission = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        // Forgetting needs no Bluetooth permission: still offer it.
-        if (granted) pairOuiSpy() else if (Prefs.ouiSpyBoard(this) != null) showOuiSpyBoards(emptyList())
-    }
-
-    /**
-     * Picks the OUI-SPY board among the boards nearby: a few seconds' search for the OUI-SPY service (scanning
-     * needn't be running), plus any board the scan already heard by name ("OUI-SPY-xxxx").
-     */
-    private fun pairOuiSpy() {
-        if (!com.rfsentinel.app.esp.OuiSpyBle.canConnect(this)) {
-            ouiSpyConnectPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT); return
-        }
-        val looking = MaterialAlertDialogBuilder(this)
-            .setTitle("Looking for OUI-SPY boards…")
-            .setMessage("Keep the board powered and close by.")
-            .setNegativeButton("Cancel", null)
-            // An offline board is never found: let it be forgotten without waiting for the search.
-            .apply { if (Prefs.ouiSpyBoard(this@SettingsActivity) != null) setNeutralButton(FORGET_OUI_SPY) { _, _ -> forgetOuiSpy() } }
-            .show()
-        com.rfsentinel.app.esp.OuiSpyBle.find(this) { found ->
-            if (!looking.isShowing || isFinishing || isDestroyed) return@find
-            looking.dismiss()
-            showOuiSpyBoards(found)
-        }
-    }
-
-    /** Settings > OUI-SPY engines: which of the board's detection engines run (applied to a running scan right away). */
-    private fun chooseOuiSpyEngines() {
-        val all = com.rfsentinel.app.esp.OuiSpyBleProtocol.ENGINE_NAMES
-        val ids = all.keys.toList()
-        val on = Prefs.ouiSpyEngines(this)
-        val checked = BooleanArray(ids.size) { ids[it] in on }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("OUI-SPY engines")
-            .setMultiChoiceItems(all.values.toTypedArray(), checked) { _, i, v -> checked[i] = v }
-            .setPositiveButton("OK") { _, _ ->
-                Prefs.setOuiSpyEngines(this, ids.filterIndexed { i, _ -> checked[i] })
-                if (com.rfsentinel.app.service.ScanForegroundService.isRunning) com.rfsentinel.app.service.ScanForegroundService.start(this)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private class Board(val mac: String, val name: String, val rssi: Int)
-
-    private fun showOuiSpyBoards(found: List<com.rfsentinel.app.esp.OuiSpyBle.Found>) {
-        val heard = com.rfsentinel.app.service.DeviceRegistry.snapshot()
-            .filter { it.name?.startsWith(com.rfsentinel.app.esp.OuiSpyBleProtocol.NAME_PREFIX) == true }
-            .map { Board(it.mac.uppercase(), it.name!!, it.rssi) }
-        val boards = (found.map { Board(it.address.uppercase(), it.name ?: "OUI-SPY board", it.rssi) } + heard)
-            .distinctBy { it.mac }
-            .sortedByDescending { it.rssi }
-        val current = Prefs.ouiSpyBoard(this)
-        val labels = boards.map { "${it.name}  (${it.mac}, " + (if (it.rssi == com.rfsentinel.app.esp.OuiSpyBle.NOT_HEARD) "paired" else "${it.rssi} dBm") + ")" }.toMutableList()
-        if (current != null) labels += FORGET_OUI_SPY
-        if (labels.isEmpty()) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("No OUI-SPY board found")
-                .setMessage("Check that:\n\n" +
-                    "• the board runs the Bluetooth \"App-Controlled\" firmware and has power\n" +
-                    "• it was just switched on: newer firmware lets a new phone pair only in its first 2 minutes. Power it off and on, then search again\n" +
-                    "• the OUI-SPY app isn't connected to it: a board connected to a phone stops advertising. " +
-                    "Force stop that app in Android's app settings, then unplug the board for a few seconds\n" +
-                    "• if it's paired in Android's Bluetooth settings but won't connect, tap Forget there, then power the board off and on\n" +
-                    "• Bluetooth is on and ESMER TRAFFIC may use Nearby devices")
-                .setPositiveButton("Try again") { _, _ -> pairOuiSpy() }
-                .setNegativeButton("OK", null)
-                .show()
-            return
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Which OUI-SPY board?")
-            .setItems(labels.toTypedArray()) { _, i ->
-                if (i < boards.size) {
-                    Prefs.setOuiSpyBoard(this, boards[i].mac)
-                    Toast.makeText(this, "Paired - ESMER TRAFFIC connects to it while scanning", Toast.LENGTH_LONG).show()
-                    ouiSpyChanged()
-                } else forgetOuiSpy()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun forgetOuiSpy() {
-        com.rfsentinel.app.esp.OuiSpyBle.forget(this)
-        ouiSpyChanged()
-    }
-
-    private fun ouiSpyChanged() {
-        updateEspStatus()
-        // Apply to a running scan right away.
-        if (com.rfsentinel.app.service.ScanForegroundService.isRunning) {
-            com.rfsentinel.app.service.ScanForegroundService.start(this)
-        }
     }
 
     /** A foldable settings section: its header, its content and what the ⓘ button explains. */
@@ -796,11 +361,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private val sectionIcons = mapOf(
         "general" to R.drawable.ic_settings, "appearance" to R.drawable.ic_set_palette, "detect" to R.drawable.ic_set_visibility,
-        "scanning" to R.drawable.ic_tile_scan, "autostart" to R.drawable.ic_set_power, "follow" to R.drawable.ic_set_people,
+        "scanning" to R.drawable.ic_tile_scan, "autostart" to R.drawable.ic_set_power,
         "cameras" to R.drawable.ic_set_camera, "cell" to R.drawable.ic_car_tower, "alerts" to R.drawable.ic_set_bell,
         "voice" to R.drawable.ic_car_voice, "overlay" to R.drawable.ic_set_overlay, "map" to R.drawable.ic_map,
-        "radar" to R.drawable.ic_radar, "navigation" to R.drawable.ic_nav_navigation, "location" to R.drawable.ic_nav_place,
-        "hardware" to R.drawable.ic_car_usb, "radio" to R.drawable.ic_set_antenna, "link" to R.drawable.ic_set_link,
+        "navigation" to R.drawable.ic_nav_navigation, "location" to R.drawable.ic_nav_place,
+        "radio" to R.drawable.ic_set_antenna,
         "data" to R.drawable.ic_set_storage, "more" to R.drawable.ic_set_info
     )
 
@@ -816,14 +381,14 @@ class SettingsActivity : AppCompatActivity() {
                 "Screen: \"On while charging\" suits a car or a desk; \"Normal\" turns off like other apps.\n\n" +
                 "Screen rotation: phones like the Pixel never auto-rotate upside down. \"Auto-rotate, upside down too\" turns " +
                 "the app whichever way the phone is held, upside down included (rotation lock still applies); \"Always upside down\" " +
-                "keeps the USB-C port at the top (an antenna, a WiFi adapter or an ESP32 board plugged in). The status bar and " +
+                "keeps the USB-C port at the top (an antenna or a USB radio plugged in). The status bar and " +
                 "Android's own navigation buttons or gestures turn with it and work normally. Only while the app is on screen: " +
                 "other apps and the home screen stay as usual."),
         Section("appearance", binding.headerAppearance, binding.sectionAppearance,
             "Banner image: shown above the animated header in the styled themes (Night Drive, Synthwave...); " +
                 "in DedSec and fsociety it replaces the poster. The image is copied privately into the app."),
         Section("detect", binding.headerDetect, binding.sectionDetect,
-            "Each type of equipment can be turned on or off. Network / home cameras are off by default (many false alarms).\n\n" +
+            "Each kind of alert can be turned on or off.\n\n" +
                 "GPS / satellite checks cover every system the phone hears: GPS, GLONASS, Galileo, BeiDou, QZSS and NavIC.\n\n" +
                 (if (Prefs.SDR) "Two-way radio needs an RTL-SDR dongle or a HackRF on USB.\n\n" else "") +
                 (if (Prefs.AIRCRAFT) "Police aircraft and Waze reports are online sources, off by default. Aircraft: every minute, a position " +
@@ -842,48 +407,16 @@ class SettingsActivity : AppCompatActivity() {
                 "the map's roads, from OpenFreeMap); the others stay on the list but stay quiet.\n" +
                 "• Call out again: speaks at 1 km, 500 m and 200 m as a report gets closer (voice alerts on, or in the car).\n" +
                 "• Each kind of report has its own level: sound and voice, notification only, or silent (list and map only).\n" +
-                "• Pull the list down, or use the menu, to check right now. Waze status shows what is sent, and when.\n\n" +
-                "Mobile printers: Zebra and Brother RuggedJet / PocketJet printers, the e-ticket printers in patrol cars, " +
-                "but also used by couriers, parking officers and field technicians. Until you set it, it follows Public safety.\n\n" +
-                "Card skimmers: the Bluetooth modules built into gas-pump and ATM skimmers (HC-05 / HC-06 style names). " +
-                "Hacking tools (off by default): Flipper Zero, Pwnagotchi, WiFi Pineapple, deauthers, evil twin WiFi " +
-                "networks (one network name, two makers, one open) and Bluetooth pairing-pop-up spam floods.\n\n" +
-                "Watchlist presets are lists of vendor MAC prefixes:\n" +
-                "• Global: Axon, Flock, Zepcam, WatchGuard, Digital Ally, ShotSpotter, traffic cameras...\n" +
-                "• Canada: Axon, Cyberkar, Getac, Genetec, Motorola, ticket printers...\n" +
-                "• United States\n" +
-                "• France: Motorola VB400 body cams (Police nationale, Gendarmerie), Zepcam, Axon, TETRAPOL radios, Idemia. " +
-                "• United Kingdom: Motorola VB400 / VB300 and Axon body cams, Sepura and Motorola Airwave radios, " +
-                "Jenoptik SPECS / VECTOR ANPR and speed cameras.\n" +
-                "• Portugal: Motorola SIRESP radios of PSP, GNR and INEM; PSP / GNR body cams are still being bought.\n" +
-                "• Germany: Motorola VB400 body cams of several state police forces, Motorola and Sepura BOS digital radios.\n" +
-                "• Spain: Axon body cams of the Policia Nacional, Teltronic TETRA radios.\n" +
-                "• Italy: Leonardo / Selex TETRA radios of the Polizia di Stato, Selea and Elsag plate readers.\n" +
-                "• Netherlands: Zepcam body cams.\n" +
-                "• Sweden: Axon body cams of the Swedish police, Sepura and Airbus Rakel radios.\n" +
-                "French drone electronic IDs are decoded in every region. With a European preset on (and not United States), " +
-                "Flock detection is off: Flock isn't used there."),
+                "• Menu › Check Waze now checks right now. Waze status shows what is sent, and when."),
         Section("scanning", binding.headerScanning, binding.sectionScanning,
-            "Bluetooth intensity: Battery saver misses short broadcasts.\n\n" +
-                "WiFi interval: Android allows about one WiFi scan per 30 s unless \"Wi-Fi scan throttling\" " +
-                "is turned off in Developer options; then down to 5 s works, at some battery cost.\n\n" +
-                "Background scanning: lets the scan keep running with the screen off.\n\n" +
-                "Remove from the list: how long an ordinary device stays in the list and radar once it stops being heard (default 30 s Bluetooth, 60 s WiFi). Flagged and following devices follow these too; favourite devices stay 3 minutes. " +
-                "Hide trusted devices: whitelisted devices are left out of the list and radar (they stay in the history). " +
-                "All can go down to 5 s (WiFi only when \"Wi-Fi scan throttling\" is off in Developer options). " +
-                "External hardware: devices heard only by an ESP32 board or a USB WiFi adapter. " +
-                "Other Sentinels: devices sent over the Meshtastic mesh or the internet relay (default 16 min, until they're sent again)."),
+            "Background scanning: lets the scan keep running with the screen off."),
         Section("autostart", binding.headerAutoStart, binding.sectionAutoStart,
             "When the phone starts: begins scanning after a reboot.\n\n" +
                 "When the app opens: begins scanning each time you open the app, so camera and other alerts are on " +
                 "without tapping Start. Stopping it by hand keeps it stopped until the app is opened again.\n\n" +
-                "In the car: starts scanning when the phone connects to your car's Bluetooth and stops when you leave. " +
-                "Android Auto also starts it when ESMER TRAFFIC opens on the car screen.\n\n" +
-                "Record a trace in the car: records a GPS trace from the moment the phone connects to your car until you leave, " +
+                "In the car: starts scanning when ESMER TRAFFIC opens on the Android Auto screen and stops when you leave.\n\n" +
+                "Record a trace in the car: records a GPS trace from the moment Android Auto connects until you leave, " +
                 "then saves it with your other traces."),
-        Section("follow", binding.headerFollow, binding.sectionFollow,
-            "Warns when a tracker or flagged device keeps moving with you for at least the time and distance set here.\n\n" +
-                "Your own tag: long-press it in the list > Ignore this tracker."),
         Section("cameras", binding.headerCameras, binding.sectionCameras,
             "Plate-reader and speed / red-light camera positions come from OpenStreetMap.\n\n" +
                 "Download automatically: fetches the cameras of the map area you look at (the Overpass server sees that area, like map tiles).\n\n" +
@@ -911,18 +444,14 @@ class SettingsActivity : AppCompatActivity() {
         Section("alerts", binding.headerAlerts, binding.sectionAlerts,
             "Threshold: \"Weak\" alerts on every match (more false alarms); \"Strong only\" on near-certain ones.\n\n" +
                 "Vibration: 1 pulse weak, 2 probable, 3 strong.\n\n" +
-                "Radar-detector beeps (off by default): after a device alert, ticks like a Geiger counter while that device " +
-                "is being heard: a tick every few seconds when it's faint and far away, a fast rattle when it's close. " +
-                "Silent as soon as it's no longer heard, and after 2 minutes.\n\n" +
                 "Radar-detector sound (off by default): radar-detector alert sounds instead of the plain beeps - " +
                 "by strength (effect 1 strong, 2 probable, 3 weak, 4 following) or always the effect you pick - then " +
-                "the short voice says what it is (\"Body cam\"); the proximity beeps use a pulse of the same effect. " +
+                "the short voice says what it is (\"Speed camera\"). " +
                 "\"GPS connected\" when the GPS locks (can be turned off); optional start beep (power-on sweep) when a scan starts, off by default.\n\n" +
-                "Intro sound (off by default): plays when a scan starts.\n\n" +
-                "Re-alert: how long before the same device can alert again."),
+                "Intro sound (off by default): plays when a scan starts."),
         Section("voice", binding.headerVoice, binding.sectionVoice,
             "Speaks each alert, for example while driving. Short alerts say just the type " +
-                "(\"Body cam\", \"Police car\", \"Speed camera, 50\").\n\n" +
+                "(\"Police\", \"Speed camera, 50\").\n\n" +
                 "Voice loudness: makes the voice louder than the volume alone allows (up to +15 dB, without distorting), " +
                 "for when music drowns it out - in the car too. Release the slider to hear it.\n\n" +
                 "Pause music while an alert is spoken: music stops for the alert and carries on after it, " +
@@ -930,7 +459,7 @@ class SettingsActivity : AppCompatActivity() {
         Section("overlay", binding.headerOverlay, binding.sectionOverlay,
             "Shown over other apps (Waze, Maps...) while scanning. Needs Android's \"Display over other apps\" permission.\n\n" +
                 "Bubble: each new alert shows what was detected in a small card beside it for a few seconds.\n\n" +
-                "Mini map: the devices around you, like the app's map. Drag to move, pinch to zoom, " +
+                "Mini map: the map around you, with the cameras and Waze reports of the app's map. Drag to move, pinch to zoom, " +
                 "corner handle to resize, tap to open the full map."),
         Section("map", binding.headerMap, binding.sectionMap,
             "What the map shows.\n\n" +
@@ -957,14 +486,6 @@ class SettingsActivity : AppCompatActivity() {
                 "Map provider: OpenFreeMap (OpenStreetMap data, free, no account) or Mapbox (Mapbox's own map: 3D buildings, " +
                 "day and night light). Mapbox loads its map from Mapbox's servers, which see the area you look at, like any " +
                 "online map; its usage statistics are switched off. The floating mini map always uses OpenFreeMap."),
-        Section("radar", binding.headerRadar, binding.sectionRadar,
-            "The radar on the main screen: closer to the centre = stronger signal.\n\n" +
-                "Top of the radar: the way you face (it turns with the phone, from the compass, set right by the GPS while you " +
-                "drive) or north.\n\n" +
-                "Dots without a direction: a phone can't tell which way a signal comes from, so most dots sit at a made-up " +
-                "angle. They can stay put on screen, or turn with north like the dots whose direction is known.\n\n" +
-                "Directions on the radar: alerts that broadcast their position or were pinpointed, and the device you " +
-                "locate once a turn with the phone on your chest has found its side."),
         Section("navigation", binding.headerNav, binding.sectionNav,
             "Turn-by-turn directions: the search button on the map finds a place (or long-press the map), shows up to three " +
                 "routes with the time each takes, and guides you with a banner, lane arrows and spoken directions.\n\n" +
@@ -983,43 +504,7 @@ class SettingsActivity : AppCompatActivity() {
                 "Home, Work, starred and recent places are kept on this phone only."),
         Section("location", binding.headerLocation, binding.sectionLocation,
             "Traces: records your route while scanning. Recorded traces lists them, to view on the map.\n\n" +
-                "Saving the GPS position with matches is privacy-sensitive: the log then shows where you were. It also lets the map remember where it last looked, so it can open there before the GPS answers.\n\n" +
-                "Pinpoint flagged devices: while a flagged device is in range, the GPS reads your position every second and " +
-                "its signal is measured at every spot you pass. Once you've passed it from more than one side (around the block), " +
-                "the map puts it where it most likely is, with a circle it is very likely in. Driving one straight road can't tell " +
-                "which side it's on: the circle then covers both. Works for devices that stay put; one that moves with you isn't " +
-                "pinned. Kept in memory, not in the history. Uses more battery while a flagged device is around."),
-        Section("hardware", binding.headerHardware, binding.sectionHardware,
-            "Plug these in with an OTG cable while scanning:\n\n" +
-                "• ESP32 boards with OUI-Spy, GhostESP or Marauder firmware (also through a Flipper Zero), FREE-WiLi 2.\n\n" +
-                "• USB WiFi adapters in monitor mode: longer range, and they hear devices connected to networks. " +
-                "RTL8811AU / 8821AU (ALFA AWUS036ACS), RTL8812BU / 8822BU, RTL8814AU (AWUS1900), MT7612U (AWUS036ACM), " +
-                "MT7921AU (AWUS036AXML, WiFi 6E: 2.4, 5 and 6 GHz, experimental), " +
-                "RTL8187 (AWUS036H), RT3070 (AWUS036NH / NEH), RT5370 / RT5372 (experimental), MT7610U (experimental), AR9271 (AWUS036NHA, experimental).\n\n" +
-                "• Meshtastic or MeshCore radios, on USB or over Bluetooth (experimental): the nodes they hear land on the map. " +
-                "Read-only, nothing on the radio changes.\n\n" +
-                "AWUS036ACS 5 GHz (experimental, off by default): the RTL8811AU / 8821AU also hops 5 GHz channels 36-48 and " +
-                "149-165. Untested on every unit: if it misbehaves, turn it off and send the USB WiFi adapter log. Applies when the adapter is plugged in.\n\n" +
-                "Adapter light: the AWUS036ACS blinks with received traffic; switch it off to keep it dark (for example in a car at night). " +
-                "Only adapters whose light the app can control have this option (the RTL8811AU / 8821AU); the others keep their own behaviour. " +
-                "Applies at once.\n\n" +
-                "• RTL-SDR dongle or HackRF: notices two-way radios transmitting nearby (signal strength only, nothing is decoded). " +
-                "The HackRF is only ever used to receive.\n\n" +
-                "OUI-SPY over Bluetooth needs its App-Controlled firmware. Relay mode passes on every network and device it hears " +
-                "so ESMER TRAFFIC's own lists check them (the board also sends standard Wi-Fi scan probes).\n\n" +
-                "Hardware not working? Export its log (each piece of hardware and Sentinel Link has its own), or all of them in " +
-                "one file, and send it to the developer.\n\n" +
-                "WiFi deauth attacks (with Hacking tools on): the USB WiFi adapter counts the frames that knock devices off a " +
-                "network; a flood (a jammer, an ESP32 deauther, a Flipper WiFi board, a WiFi Pineapple) raises an alert. " +
-                "Protected (802.11w) frames are ignored, and a normal network never sends enough.\n\n" +
-                "Record frames (.pcap): saves every frame the USB WiFi adapter (or V2X board) hears to a file for Wireshark, " +
-                "with each frame's channel and signal, until you stop it, scanning stops, or it reaches 200 MB. It holds " +
-                "the addresses and names of everything nearby: share it with care. Only the newest recording is kept.\n\n" +
-                "• V2X (Europe): an ESP32-C5 flashed with the V2X2MAP firmware (github.com/pit711/V2X2MAP) hears the 5.9 GHz " +
-                "car-to-car radio (ITS-G5). Emergency vehicles that broadcast it show on the list and map at their own GPS " +
-                "position, with an alert when their light bar or siren is on, or when they warn that they're approaching. " +
-                "Ordinary cars are counted, not listed. North America uses a different V2X radio (C-V2X) that this board can't hear. " +
-                "Receiving V2X may fall under telecom or privacy law where you are."),
+                "Saving the GPS position with matches is privacy-sensitive: the log then shows where you were. It also lets the map remember where it last looked, so it can open there before the GPS answers."),
         Section("radio", binding.headerRadio, binding.sectionRadio,
             "An RTL-SDR dongle or a HackRF on USB notices two-way radios transmitting nearby, from signal strength only - nothing is " +
                 "decoded or recorded. Needs Two-way radio on (What to detect).\n\n" +
@@ -1031,35 +516,20 @@ class SettingsActivity : AppCompatActivity() {
                 "amount - a rough guide only.\n\n" +
                 "Cellular transmitters (LTE uplink, off by default): also watches the phone / modem side of the in-range LTE " +
                 "bands (600 / 700 / 850 / 1700 MHz, including Band 14, the US public-safety broadband band FirstNet uses) for a transmitter close to you. Energy only, nothing decoded or identified. " +
-                "Few things drive around with a mobile router always transmitting, so a cellular signal that travels with you - or " +
-                "that lines up with a device flagged over Wi-Fi / Bluetooth - is a useful sign; a phone alone is not. It adds time to " +
+                "Few things drive around with a mobile router always transmitting, so a cellular signal that travels with you " +
+                "is a useful sign; a phone alone is not. It adds time to " +
                 "each sweep while it's on.\n\n" +
                 "Frequency names: import a CSV (RadioReference's export, CHIRP, or any file with a frequency and a name column), " +
                 "then Watch this list to report its channels whenever they're active, " +
                 "or let RadioReference name the FCC licences near you (US): needs your own RadioReference Premium login and a " +
                 "RadioReference developer key; your position rounded to ~1 km is sent to RadioReference, at most once a day per area.\n\n" +
-                "Changes apply from the next sweep while scanning."),
-        Section("link", binding.headerLink, binding.sectionLink,
-            "Link ESMER TRAFFIC phones near each other over Bluetooth: every linked phone shows the same devices on its list, " +
-                "radar and map, whichever phone heard them first - including what each phone's ESP32 board, USB WiFi adapter " +
-                "or RTL-SDR hears. Alerts sound on every phone and say which Sentinel heard the device.\n\n" +
-                "Linking: tap \"Link up a Sentinel\" on one phone and \"Join a Sentinel\" on the other, then check that both " +
-                "screens show the same 6 digits. Three or more phones: link each new one to any phone of the group.\n\n" +
-                "Works while scanning, up to about 50-100 m between phones (Bluetooth range); a phone in reach of two others " +
-                "passes on what it hears. Everything sent is encrypted for the phones of the group only. No internet, no account, " +
-                "and no Android Bluetooth pairing."),
+                "Changes apply from the next sweep while scanning.\n\n" +
+                "Not working? Export the RTL-SDR log and send it to the developer."),
         Section("data", binding.headerData, binding.sectionData,
             "Everything stays on this phone. History older than the set number of days is deleted (0 keeps it forever).\n\n" +
-                "Live export (off by default): while scanning, rewrites three files every 30 s in the folder you choose - " +
-                "rfsentinel_live_matches.csv, rfsentinel_live_matches.kml and rfsentinel_live.geojson (devices on the map and " +
-                "your position) - so another mapping app can show them close to live. Anything that can read that folder can read them.\n\n" +
-                "Forget device history: new / returning status, detect counts and the cell towers remembered for the " +
-                "fake-cell checks start over. Favorites and devices you named or noted are kept.\n\n" +
                 "Changes on this screen are saved automatically."),
         Section("more", binding.headerMore, binding.sectionMore,
-            "Watchlist & rules: the vendor prefixes and rules that flag a device; add your own.\n\n" +
-                "Whitelist: devices you trust, never flagged.\n\n" +
-                "About & sources: version, licence, where the signatures come from, and the app's limits.\n\n" +
+            "About & sources: version, licence, where the data comes from, and the app's limits.\n\n" +
                 "Crash log: if ESMER TRAFFIC ever closes unexpectedly, what went wrong is saved on this phone (never sent " +
                 "automatically). Export it to send to the developer; the app also offers this the next time it opens.")
     )
@@ -1073,12 +543,8 @@ class SettingsActivity : AppCompatActivity() {
         val divider = androidx.core.graphics.ColorUtils.setAlphaComponent(
             com.google.android.material.color.MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurface), 0x22)
         if (!Prefs.CELL_NETWORK) { binding.headerCell.visibility = View.GONE; binding.sectionCell.visibility = View.GONE }
-        if (!Prefs.WIFI) binding.root.post { if (!isFinishing) hideWifi() } // once every setting (and its info row) is built
-        if (!Prefs.BLUETOOTH) binding.root.post { if (!isFinishing) hideBluetooth() }
         if (!Prefs.SDR) { binding.headerRadio.visibility = View.GONE; binding.sectionRadio.visibility = View.GONE }
-        if (!Prefs.EXTERNAL_HARDWARE) { binding.headerHardware.visibility = View.GONE; binding.sectionHardware.visibility = View.GONE }
-        sections().filter { (Prefs.CELL_NETWORK || it.key != "cell") && (Prefs.SDR || it.key != "radio") &&
-            (Prefs.EXTERNAL_HARDWARE || it.key != "hardware") }.forEachIndexed { i, s ->
+        sections().filter { (Prefs.CELL_NETWORK || it.key != "cell") && (Prefs.SDR || it.key != "radio") }.forEachIndexed { i, s ->
             val parent = s.header.parent as android.widget.LinearLayout
             val at = parent.indexOfChild(s.header)
             parent.removeView(s.header)
@@ -1171,24 +637,15 @@ class SettingsActivity : AppCompatActivity() {
      * A What to detect row: the label with its ⓘ ([info]) right after the text, then the switch and its ▾ ([fold]).
      * A row with no ▾ keeps the slot empty, so every switch in the list lines up.
      */
-    /** Under plate cameras: Flock on its own, and mapped cameras, which don't depend on the detected ones. */
-    private fun addCameraControls(detected: SwitchMaterial) {
-        flockSwitch = SwitchMaterial(this).apply {
-            text = "Flock cameras"
-            isChecked = Prefs.flockCameras(this@SettingsActivity)
-            isEnabled = detected.isChecked
-        }
-        detected.onToggle { on -> flockSwitch?.isEnabled = on }
-        binding.categoryContainer.addView(detectRow(flockSwitch!!, "Off: detected Flock cameras stop alerting. Other plate cameras still alert.").apply {
-            setPadding((24 * resources.displayMetrics.density).toInt(), 0, 0, 0)
-        })
+    /** Under plate cameras: alerts for the plate cameras mapped in OpenStreetMap. */
+    private fun addCameraControls() {
         mappedCamerasSwitch = SwitchMaterial(this).apply {
             text = "Mapped cameras"
             isChecked = Prefs.mappedCameras(this@SettingsActivity)
             switchWas[this] = isChecked
         }
         binding.categoryContainer.addView(detectRow(mappedCamerasSwitch!!,
-            "Alerts for plate cameras mapped in OpenStreetMap, whether or not detected cameras are on. Speed and red-light cameras have their own switch under Known cameras."))
+            "Alerts for plate cameras mapped in OpenStreetMap. Speed and red-light cameras have their own switch under Known cameras."))
     }
 
     /**
@@ -1216,7 +673,7 @@ class SettingsActivity : AppCompatActivity() {
                 .show()
         }
         box.addView(button, box.indexOfChild(binding.soundSwitch) + 1)
-        info(button, "The sound every alert makes (cameras, over the speed limit, devices). Classic is the original: sharp beeps, " +
+        info(button, "The sound every alert makes (cameras, over the speed limit, Waze). Classic is the original: sharp beeps, " +
             "or the radar-detector warble when Radar-detector sound is on. Soft chime, Gentle bell, Warm two-tone, Marimba and " +
             "Soft ping are calmer and the same for every alert. No sound leaves the voice and vibration. Each choice plays as you pick it.")
     }
@@ -1471,32 +928,6 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /** Puts an ⓘ at the end of [view]'s row, where it already sits. */
-    /** ESMER-TRAFFIC2 has no Bluetooth scanning ([Prefs.BLUETOOTH]): its settings are hidden, like the WiFi ones. */
-    private fun hideBluetooth() = hideAll(listOf(binding.bleSwitch, binding.scanModeLabel, binding.scanModeGroup, binding.bleEaseSwitch,
-        binding.blePassiveSwitch, binding.bleScreenOffAllSwitch, binding.usbBtText, binding.usbBtSwitch, binding.ouiSpyText,
-        binding.ouiSpyButton, binding.ouiSpyRelaySwitch, binding.ouiSpyEnginesButton, binding.ouiSpyPhoneBleSwitch))
-
-    private fun hideAll(views: List<View>) {
-        for (v in views) {
-            v.visibility = View.GONE
-            // Built here around it (an info icon, a unit): the row has no id of its own.
-            (v.parent as? android.view.ViewGroup)?.takeIf { it.id == View.NO_ID }?.visibility = View.GONE
-        }
-    }
-
-    /** ESMER-TRAFFIC2 has no WiFi features ([Prefs.WIFI]): their settings are hidden, with the info row each sits in. */
-    private fun hideWifi() {
-        val views = listOf(binding.wifiSwitch, binding.intervalLabel, binding.intervalInput, binding.wifiThrottleText,
-            binding.wifiThrottleButton, binding.voiceSsidSwitch, binding.usbWifiText, binding.wifiBandLabel, binding.wifiBandGroup,
-            binding.usbQuickClearSwitch, binding.rtl5gSwitch, binding.usbLightSwitch, binding.usbLogAllSwitch,
-            binding.linkWifiShareSwitch, binding.ignoredSsidsButton)
-        for (v in views) {
-            v.visibility = View.GONE
-            // Built here around it (an info icon, a unit): the row has no id of its own.
-            (v.parent as? android.view.ViewGroup)?.takeIf { it.id == View.NO_ID }?.visibility = View.GONE
-        }
-    }
-
     private fun info(view: View, text: String, title: String? = null) {
         val parent = view.parent as? android.view.ViewGroup ?: return
         val at = parent.indexOfChild(view)
@@ -1540,7 +971,7 @@ class SettingsActivity : AppCompatActivity() {
         setSpan(android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), start, length, 0)
     }
 
-    /** A long title split in the label and its details: "Drone (Remote ID / drone maker)", "Hacking tools: Flipper...". */
+    /** A long title split in the label and its details: "Waze reports (online: ...)" -> "Waze reports" and "Online: ...". */
     private fun splitTitle(t: String): Pair<String, String?> {
         val p = t.indexOf(" (")
         if (p > 0 && t.endsWith(")")) return t.substring(0, p) to t.substring(p + 2, t.length - 1).replaceFirstChar { it.uppercase() }
@@ -1558,67 +989,27 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.fullscreenSwitch, "Hides the status bar and Android's navigation bar for more room. Swipe from the edge of the screen to see them for a moment.")
         info(binding.screenLabel, "Always on: the screen never turns off while ESMER TRAFFIC is open.\n\nOn while charging: stays on in the car or on a desk (recommended).\n\nNormal: turns off like any other app.")
         info(binding.rotationLabel, "Normal follows the phone's auto-rotate.\n\nAuto-rotate, upside down too: also turns upside down, which phones like the Pixel never do on their own.\n\nAlways upside down: the USB-C port at the top, for an antenna or adapter plugged in.")
-        info(binding.listSizeLabel, "How much each row of the device list and History takes.\n\nRegular: every line, as before.\n\n" +
+        info(binding.listSizeLabel, "How much each row of the match history takes.\n\nRegular: every line, as before.\n\n" +
             "Compact: smaller text and spacing, about a third more rows.\n\nDense: two lines a row, the address and details " +
             "on one line, for the most rows.\n\nAlerts keep their colour and flash at every size.")
         info(binding.bannerLabel, "A picture across the header of the styled themes (a logo or artwork you own). Your custom themes have their own banner, set in the theme maker.")
-        info(binding.hideTrustedSwitch, "Devices on your whitelist are left off the list and radar.")
-        info(binding.wifiBandLabel, "The channels a USB WiFi adapter hops. Mostly 2.4 GHz spends about three quarters of the time on 2.4 GHz and still visits every 5 and 6 GHz channel once a round. 5 and 6 GHz only gives those channels more listening time (police in-car networks are usually on 5 GHz). Adapters that only do 2.4 GHz keep scanning 2.4 GHz.\n\nThe phone's own WiFi always shows every band. An adapter picks up a change when it next starts.")
-        info(binding.scanModeLabel, "Maximum finds devices fastest and uses the most battery. Battery saver notices them later.")
-        info(binding.intervalLabel, "How often WiFi is scanned. Android allows an app 4 scans in 2 minutes unless WiFi scan throttling is turned off in Developer options.")
-        withUnit(binding.intervalInput, "s")
         info(binding.batteryButton, "Opens Android's battery settings: set ESMER TRAFFIC to Unrestricted so scanning keeps going with the screen off.")
-        info(binding.carAutoSwitch, "Starts scanning when the phone connects to your car's Bluetooth or Android Auto, and stops when you leave.")
+        info(binding.carAutoSwitch, "Starts scanning when the phone connects to Android Auto, and stops when you leave.")
         info(binding.carMessagesSwitch, "While the phone is on Android Auto, each alert shows on the car screen as a message " +
             "from ESMER TRAFFIC, with a notification sound from the car. Turn this off to keep the car screen clear: the alert " +
             "sound, the spoken alert and the app's own car screens still work, and nothing goes to the phone's notifications either.")
-        info(binding.carRecordSwitch, "Records a GPS trace when the phone connects to your car's Bluetooth or Android Auto, and saves it when you leave. Starts scanning too if it isn't running. A trace you started yourself is never stopped.")
-        info(binding.bleEaseSwitch, "While headphones, a car or a speaker plays over Bluetooth, the scan drops from Maximum to Balanced and stops listening for long-range devices, so the music doesn't cut out. It catches a few fewer faint devices meanwhile, and goes back as soon as the audio disconnects.")
-        info(binding.blePassiveSwitch, "Android normally reports a device only after three radio packets worked: the device's advert, the phone's request, the device's answer. Listen-only reports it from the advert alone, so faint and far devices show up that the ordinary scan misses, and the phone sends nothing while scanning.\n\nThe cost: the answer is where many devices put their name, so more rows stay unnamed. Needs Android 16 QPR2 or later.")
-        info(binding.bleScreenOffAllSwitch, "With the screen off Android pauses the full Bluetooth scan, and ESMER TRAFFIC only hears the makers and services it listens for by name. On, it asks for every kind of advert instead, so the whole list keeps working with the screen off.\n\nUses more battery: the phone handles every advert while it would otherwise sleep.")
-        info(binding.carMusicSwitch, "When the phone connects to your car's Bluetooth, starts the music app you choose and presses Play, even if the app isn't open. Android doesn't let an app open another app's screen in the background, so its screen stays closed.")
-        info(binding.presetLabel, PRESETS_INFO)
-        info(binding.thresholdLabel, "Weak: every match, more false alarms.\n\nProbable: recommended.\n\nStrong only: the fewest alerts.\n\n" +
-            "Probable and Strong only don't alert on a vehicle router (Cradlepoint, Sierra Wireless) you hear day after day, " +
-            "like one in a shop, unless something else backs it. Weak alerts on all of them.")
+        info(binding.carRecordSwitch, "Records a GPS trace when the phone connects to Android Auto, and saves it when you leave. Starts scanning too if it isn't running. A trace you started yourself is never stopped.")
+        info(binding.thresholdLabel, "Weak: every match, more false alarms.\n\nProbable: recommended.\n\nStrong only: the fewest alerts.")
         binding.thresholdMedium.text = tagged("Probable", "recommended")
-        info(binding.alertVolumeLabel, "Which volume the alert sounds, Locate beeps and the alert voice follow on the phone. " +
+        info(binding.alertVolumeLabel, "Which volume the alert sounds and the alert voice follow on the phone. " +
             "Navigation is the volume Maps' directions use (on most phones the media volume), and music dips under it. " +
             "Alarm is often the loudest.\n\nSilent, vibrate and Do Not Disturb still mute alerts. In the car they always " +
             "play through the car's speakers.")
-        info(binding.radarTopLabel, "The way you face: the radar turns with the phone, like a compass, so N moves. North: N stays at the top.")
-        info(binding.radarDotsLabel, "Most dots have no real direction (one antenna can't tell). Stay in place keeps them still; turn with north moves them with the compass.")
-        locateFeedbackLabel?.let { info(it, "How Locate on a device's screen leads you to it. Vibration taps come at the beeps' pace, " +
-            "faster, longer and stronger as the signal gets stronger, so you can hunt with the sound off.") }
-        info(binding.radarBeepSwitch, "After an alert, ticks like a Geiger counter while the flagged device is heard: slow when it's far, fast when it's close.")
-        info(binding.usbQuickClearSwitch, "A USB WiFi adapter goes through every channel in seconds. When a sweep no longer hears a device, its alert and beeps end right away instead of after the next phone scan.")
         info(binding.detectorSoundSwitch, "Alerts use radar-detector tones (Ka, K and X) and say \"GPS connected\" when the first GPS fix comes in.")
         info(binding.gpsVoiceSwitch, "With the radar-detector sound: says \"GPS connected\" when the GPS locks, and again when it comes back after losing the fix.")
-        info(binding.dedupeLabel, "The same device won't alert again until this many minutes have passed.")
-        withUnit(binding.dedupeInput, "min")
-        info(binding.shortVoiceSwitch, "\"Body cam\", \"Police car\", \"Speed camera, 50\" instead of whole sentences.")
-        info(binding.voiceSsidSwitch, "A WiFi alert also says the name of the network the device broadcasts: \"Police car, network Fleet 12\". A hidden network has no name to say.")
+        info(binding.shortVoiceSwitch, "\"Police\", \"Speed camera, 50\" instead of whole sentences.")
         info(binding.bubbleSwitch, "A small bubble over other apps (Waze, Google Maps...) showing the threat level. Needs \"Display over other apps\".")
-        info(binding.floatingMapSwitch, "A small map over other apps, centred on you, with the same device dots as ESMER TRAFFIC's map. It always uses OpenFreeMap: a window this small has no room for Mapbox's logo and info button.")
-        info(binding.followSwitch, "Warns when a tracker or flagged device keeps moving with you, for at least the time and distance below - whether it stays in range or keeps turning up again: heard at 3 or more places along your way within 2 hours.")
-        withUnit(binding.followMinutesInput, "min", PLACE_UNIT_WIDEST)
-        withUnit(binding.followMetersInput, "m", PLACE_UNIT_WIDEST)
-        info(binding.placeWatchSwitch, "For a phone left in one place: home, a hotel room, a camp. Turn it on there: ESMER TRAFFIC first " +
-            "learns every device around (Learn for), then, for devices close by (Signal from):\n" +
-            "• New device: one it didn't learn, heard twice within the time set. Alerts.\n" +
-            "• Gone: one quiet for the time set. Logged.\n" +
-            "• Back: one gone that is heard again within the time set. Alerts.\n" +
-            "• Moving: one whose signal jumps by the dB set, that many times. Alerts.\n" +
-            "The defaults are AntiHunter's: 5 min, -60 dBm, 60 s, 2 min, 5 min, 20 dB, 3 times; 300 m is ours. " +
-            "A phone's new random address linked to its earlier one counts as the same phone. Paused while you're farther than " +
-            "Pause beyond. Keeps what it learned until you turn it off, even if the phone restarts. Changes apply at once.\n\n" +
-            "Signal from: -60 dBm is close, the same room or the next. -70 or -80 catches devices farther away, but also " +
-            "neighbours and passers-by: more alerts. -50 only what is very close.\n\n" +
-            "Counts what this phone, its USB and ESP32 hardware and Sentinels linked over Bluetooth hear. Not LoRa nodes, nor devices " +
-            "heard over the mesh or the internet: they can be far away.\n\n" +
-            "To watch it from afar: every report, and when it starts, has learned and stops, goes to linked Sentinels over " +
-            "Bluetooth, the Meshtastic node and the internet relay, encrypted for your group. Whitelisted devices are left out.")
-        placeFields.forEach { (key, field) -> withUnit(field, PLACE_UNITS.getValue(key), PLACE_UNIT_WIDEST) }
+        info(binding.floatingMapSwitch, "A small map over other apps, centred on you, with the same cameras and Waze reports as ESMER TRAFFIC's map. It always uses OpenFreeMap: a window this small has no room for Mapbox's logo and info button.")
         info(binding.mapProviderLabel, "OpenFreeMap: free and open, OpenStreetMap data.\n\nMapbox: Mapbox's Standard map with 3D buildings and day / night light. If Mapbox refuses the built-in token, add your own free one with Your Mapbox token.\n\nThe floating mini map and the Android Auto map always use OpenStreetMap maps.")
         info(binding.mapAutoRecenterSwitch, "While you drive, the map goes back to your position once you've left it alone for the time set under it (Re-center after).")
         info(binding.map3dBuildingsSwitch, "Buildings drawn in 3D (on the Mapbox map, also landmarks and trees). Off, buildings stay as flat outlines " +
@@ -1631,48 +1022,9 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.deflockButton, "Every plate-reader camera in the US and Canada, from DeFlock's OpenStreetMap snapshot. Works offline and refreshes weekly on Wi-Fi.")
         info(binding.disable2gLabel, "2G doesn't check that a tower is real. Turning it off is the best protection against fake cell towers (IMSI catchers).")
         info(binding.cellSecurityLabel, "Android 15 and newer can warn you when a network asks for your phone's identity or turns encryption off.")
-        info(binding.ouiSpyRelaySwitch, "Every device the OUI-SPY board hears comes into the list, not just its own matches.")
-        info(binding.ouiSpyEnginesButton, "Which of the board's detection engines run: Flock BLE and Flock WiFi (Flock Safety " +
-            "cameras), Sky Spy (drones) and Detector. Where there are no Flock cameras, turn the two Flock engines off. " +
-            "ESMER TRAFFIC's own checks are set under What to detect.")
-        info(binding.ouiSpyPhoneBleSwitch, "Off: while the OUI-SPY board is connected and live, the phone's own Bluetooth scan " +
-            "pauses and the board does the Bluetooth scanning (it hears farther, and faster). It comes back on its own if the " +
-            "board drops out. Turn on Relay everything too, or only the board's engine matches come in.")
-        info(binding.usbBtSwitch, "Uses the Bluetooth part of a USB adapter as a second Bluetooth radio, next to the phone's own: " +
-            "a Bluetooth dongle, or a combo adapter with WiFi and Bluetooth (MT7921AU, Realtek). It only listens for " +
-            "advertisements, never connects. On a combo adapter WiFi and Bluetooth share the antennas. Off: only the phone's " +
-            "Bluetooth scans.")
-        info(binding.linkSaveSwitch, "On: what a linked Sentinel hears is saved in this phone's History too, where that " +
-            "Sentinel was, tagged \"via\" and its name. Off: it still shows live here, but only the Sentinel that heard it keeps it. " +
-            "Either way each phone keeps its own History: nothing is merged later.")
-        info(binding.linkWifiShareSwitch, "For linked phones that each have a USB WiFi adapter: instead of every adapter " +
-            "visiting every channel, each phone takes part of them, so each channel is visited two, three or four times as " +
-            "often and short-lived devices are caught sooner. What each phone hears still shows on all of them. 5 GHz goes " +
-            "only to adapters that tune it. Turn it on on every phone in the group. A phone whose adapter stops or that goes " +
-            "out of reach for 5 minutes gives its channels back.")
-        info(binding.rtl5gSwitch, "For RTL8811AU / RTL8821AU adapters such as the ALFA AWUS036ACS. Experimental.")
-        info(binding.usbLogAllSwitch, "The USB WiFi log also lists each device as it is first heard and as it goes: access " +
-            "point or client, channel, signal, security, WiFi generation, the maker part of its address or \"random address\", " +
-            "and what its probe requests say. Full addresses and network names are never logged. Off, it still logs what each " +
-            "channel heard once a minute. The log keeps about the last 2 MB. Traces save these lines with time and position.")
-        info(binding.usbLightSwitch, "For RTL8811AU / RTL8821AU adapters such as the ALFA AWUS036ACS: the light blinks with received traffic.")
-        info(binding.traceEveryPingSwitch, "A trace normally places each device once, where its signal was strongest. On: it also " +
-            "keeps every time it was heard (up to one every 3 s) with your position then, drawn as small dots on the trace map. " +
-            "Uses much more storage on long drives; takes effect from the next trace.")
-        info(binding.pinpointSwitch, "Works out where a flagged device is from many readings as you move (GPS runs precise every second while one is in range).")
-        info(binding.pinpointAlertsSwitch, "Pinpoints and shows the live read card only for devices that alerted you, not for every flagged device (a shop's router you pass daily).")
-        info(binding.liveExportSwitch, "Keeps a live copy of matches, devices and radio hits in a folder other apps can read.")
-        info(binding.retentionLabel, "How long device history is kept. 0 keeps it forever.")
+        info(binding.retentionLabel, "How long match history is kept. 0 keeps it forever.")
         withUnit(binding.retentionInput, "days")
-        info(binding.exportAllButton, "CSV, JSON, KML, GPX or GeoJSON.")
-        info(binding.radarSweepSwitch, "One turn takes about 5 seconds. The line passes the top each time a WiFi scan is requested; Android may still hold back the scan.")
-        info(binding.forgetHistoryButton, "New / returning status, detect counts and the remembered cell towers start over. Favorites are kept.")
-        info(binding.openWhitelistButton, "Trusted devices: never flagged, and hidden from the list when you choose.")
-        info(binding.ignoredSsidsButton, "WiFi networks whose name contains one of these words are never flagged, " +
-            "for example carriers' home routers (Rogers, Bell) that look like vehicle routers. Matches where a word starts in the name (Rogers-5G, MyRogers), any case. " +
-            "A name that also says police (PD, Sheriff...) is still flagged.\n\n" +
-            "Tick Canada or United States telecoms to add their usual router names in one go (off by default). " +
-            "Carrier hotspots in patrol cars can carry these names too, so they won't be flagged either.")
+        info(binding.exportAllButton, "CSV, JSON, GPX or KML.")
     }
 
     // ---- Search ----------------------------------------------------------------------------
@@ -1685,25 +1037,6 @@ class SettingsActivity : AppCompatActivity() {
     /** Radio buttons listed in the order of the choices they stand for. */
     private fun android.widget.RadioGroup.checkIndex(i: Int) = check(getChildAt(i).id)
 
-    private var locateFeedbackLabel: TextView? = null
-    private var locateFeedbackGroup: android.widget.RadioGroup? = null
-
-    /**
-     * Settings > Alerts > Locate feedback, above Radar-detector beeps, built like Alert volume. In code: the settings
-     * layout's binding is at Java's 255-parameter limit, so it takes no more view ids.
-     */
-    private fun addLocateFeedback() {
-        val box = binding.radarBeepSwitch.parent as? android.view.ViewGroup ?: return
-        val at = box.indexOfChild(binding.radarBeepSwitch)
-        val label = TextView(this, null, 0, R.style.SettingsLabel).apply { text = "Locate feedback" }
-        val group = android.widget.RadioGroup(this)
-        for (name in listOf("Beeps", "Vibration", "Both")) group.addView(android.widget.RadioButton(this).apply { id = View.generateViewId(); text = name },
-            android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
-        group.checkIndex(Prefs.locateFeedback(this).ordinal)
-        box.addView(label, at)
-        box.addView(group, at + 1, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
-        locateFeedbackLabel = label; locateFeedbackGroup = group
-    }
     private val android.widget.RadioGroup.checkedIndex get() = indexOfChild(findViewById(checkedRadioButtonId))
 
     /**
@@ -1747,7 +1080,7 @@ class SettingsActivity : AppCompatActivity() {
             "it can't play louder than that volume. "
         add(false, "Normal alerts volume", "How loud normal alerts play, in percent",
             "How loud normal alerts play, " + share + "Normal: Weak and Probable alerts, their sound and voice, and also " +
-            "radar-detector ticks, Locate beeps, Waze call-outs and spoken status such as 'GPS connected'. Driving " +
+            "Waze call-outs and spoken status such as 'GPS connected'. Driving " +
             "directions aren't alerts and keep their own volume.\n\nLetting go of the slider plays a Probable alert at that level.")
         add(true, "Critical alerts volume", "How loud critical alerts play, in percent",
             "How loud critical alerts play, " + share + "Critical: Strong alerts (school zones and many camera alerts " +
@@ -2001,8 +1334,7 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
-                    val whitelist = com.rfsentinel.app.data.AppDatabase.getInstance(this@SettingsActivity).whitelistDao().list()
-                    val text = com.rfsentinel.app.util.SettingsBackup.create(this@SettingsActivity, whitelist = whitelist)
+                    val text = com.rfsentinel.app.util.SettingsBackup.create(this@SettingsActivity)
                     contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) }
                 }.isSuccess
             }
@@ -2016,8 +1348,7 @@ class SettingsActivity : AppCompatActivity() {
         val backup = com.rfsentinel.app.util.SettingsBackup
         val text = runCatching { contentResolver.openInputStream(uri)!!.use { backup.read(it) } }.getOrNull()
         if (text == null) {
-            MaterialAlertDialogBuilder(this).setTitle("Not restored").setMessage("Couldn't read that file, or it is too big for a settings backup. " +
-                "A device export (Export > Everything) goes back in with Import device history.").setPositiveButton("OK", null).show()
+            MaterialAlertDialogBuilder(this).setTitle("Not restored").setMessage("Couldn't read that file, or it is too big for a settings backup.").setPositiveButton("OK", null).show()
             return@registerForActivityResult
         }
         val found = when (val i = backup.inspect(text)) {
@@ -2044,12 +1375,6 @@ class SettingsActivity : AppCompatActivity() {
                         .setTitle("Not restored").setMessage(r.why).setPositiveButton("OK", null).show()
                     is com.rfsentinel.app.util.SettingsBackup.Result.Restored -> lifecycleScope.launch {
                         restored = true
-                        // The whitelist table is written before the restart.
-                        r.whitelist?.let { list ->
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                com.rfsentinel.app.data.AppDatabase.getInstance(this@SettingsActivity).whitelistDao().replaceAll(list)
-                            }
-                        }
                         Toast.makeText(this@SettingsActivity, "Restored ${r.count} settings - restarting", Toast.LENGTH_LONG).show()
                         // A fresh start picks everything up (themes, filters, services read their settings at start-up).
                         packageManager.getLaunchIntentForPackage(packageName)?.let {
@@ -2199,7 +1524,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         val tpmsBox = scan("Tire sensors", Prefs.sdrTpms(this),
             "Experimental. Listens on 315 and 433.92 MHz for the tire-pressure sensors every car's wheels send while driving. " +
-            "The same sensor heard with you at three places or more (the follow settings) is a car following you. The first " +
+            "The same sensor heard with you at three places or more is a car following you. The first " +
             "sensors to do that are taken as your own car's and never alert: use Forget my car's tire sensors after new tires " +
             "or another car. Sensor IDs stay on this phone, out of logs and backups, except a following car's in its alert. Needs Two-way radio " +
             "turned on.") { Prefs.setSdrTpms(this, it) }
@@ -2292,8 +1617,7 @@ class SettingsActivity : AppCompatActivity() {
             if (com.rfsentinel.app.sdr.SdrRadio.running) com.rfsentinel.app.sdr.SdrRadio.config = com.rfsentinel.app.sdr.RadioSettings.config(this)
         }
         box.toggle("TETRA beeps", Prefs.radioTetraBeep(this),
-            "Beeps while a TETRA radio is heard, faster as it gets closer, with the TETRA bar on the main screen. Quiet while Locate " +
-            "beeps for a device, or a flagged device's radar beeps play.") { Prefs.setRadioTetraBeep(this, it) }
+            "Beeps while a TETRA radio is heard, faster as it gets closer, with the TETRA bar on the main screen.") { Prefs.setRadioTetraBeep(this, it) }
         box.toggle("Detect DMR radios", Prefs.radioDmrOn(this),
             "Experimental. On the VHF and UHF bands, marks a handset sending DMR's 60 ms time-slot bursts. Energy only, nothing " +
             "decoded. Businesses use DMR too, and a P25 Phase 2 radio looks the same, so it is a weak sign on its own. " +
@@ -2609,53 +1933,6 @@ class SettingsActivity : AppCompatActivity() {
         for ((field, key) in secretFields) com.rfsentinel.app.util.SecureStore.put(this, key, field.text.toString().trim())
     }
 
-    /** Settings > Data: the WiGLE account used by "Find on WiGLE" (requested networks, WiFi devices). */
-    private fun setupWigleAccount() {
-        val box = binding.sectionData
-        val button = com.google.android.material.button.MaterialButton(this, null,
-            com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "WiGLE account"
-            setOnClickListener { com.rfsentinel.app.probes.WigleUi.account(this@SettingsActivity) }
-        }
-        box.addView(infoRow(button, com.rfsentinel.app.probes.WigleUi.PRIVACY, "WiGLE account"),
-            box.indexOfChild(binding.importHistoryButton))
-    }
-
-    // ---- Live export (Settings > Data) ---------------------------------------------------
-
-    private val liveExportFolder = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri == null) { if (Prefs.liveExportTree(this) == null) binding.liveExportSwitch.isChecked = false; return@registerForActivityResult }
-        runCatching {
-            contentResolver.takePersistableUriPermission(uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        }
-        Prefs.setLiveExportTree(this, uri.toString())
-        com.rfsentinel.app.util.LiveExport.reset()
-        updateLiveExportText()
-    }
-
-    private fun setupLiveExport() {
-        binding.liveExportSwitch.isChecked = Prefs.liveExport(this)
-        binding.liveExportSwitch.setOnCheckedChangeListener { _, on ->
-            Prefs.setLiveExport(this, on)
-            if (on && Prefs.liveExportTree(this) == null) liveExportFolder.launch(null)
-            updateLiveExportText()
-        }
-        binding.liveExportFolderButton.setOnClickListener { liveExportFolder.launch(null) }
-        updateLiveExportText()
-    }
-
-    private fun updateLiveExportText() {
-        val tree = Prefs.liveExportTree(this)?.let { android.net.Uri.parse(it) }
-        val folder = tree?.let { runCatching { android.provider.DocumentsContract.getTreeDocumentId(it).substringAfter(':') }.getOrNull() }
-        binding.liveExportText.text = when {
-            !Prefs.liveExport(this) -> "Off"
-            tree == null -> "Choose a folder"
-            else -> "Folder: ${folder?.ifEmpty { "storage root" } ?: tree}" +
-                com.rfsentinel.app.util.LiveExport.status.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty()
-        }
-    }
-
     /** Settings > Navigation: directions, route preferences, distance units and the places kept for it. */
     private fun setupNavSection() {
         val box = binding.sectionNav
@@ -2703,14 +1980,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /** Settings > General > Units: metric or imperial for the whole app ([com.rfsentinel.app.util.Units]). */
-    private fun setupDeviceUnits() {
+    private fun setupUnits() {
         val box = binding.sectionGeneral
         val title = android.widget.TextView(this).apply {
             text = "Units"; textSize = 14f
             setPadding(0, (10 * resources.displayMetrics.density).toInt(), 0, (2 * resources.displayMetrics.density).toInt())
         }
-        box.addView(infoRow(title, "Metric or imperial everywhere in the app: how far a device is guessed to be, navigation " +
-            "distances and the speedometer, the map's scale, cameras, Waze reports, aircraft and drones, and the car screens. " +
+        box.addView(infoRow(title, "Metric or imperial everywhere in the app: navigation " +
+            "distances and the speedometer, the map's scale, cameras, Waze reports, aircraft, and the car screens. " +
             "Automatic uses imperial where the phone's region drives in miles (US, UK...) and metric elsewhere. Imperial shows " +
             "feet, then miles past 1000 ft. Posted speed limits are shown as signed."))
         val group = android.widget.RadioGroup(this)
@@ -2740,27 +2017,11 @@ class SettingsActivity : AppCompatActivity() {
         }
         section.addView(infoRow(row, "How long a snooze silences the alert sound and voice, like a radar detector's mute: the " +
             "speaker button at the top of the main screen (tap it), Mute on an alert notification, and the car's snooze. " +
-            "Alerts still show on screen and in the list while snoozed. Long-press the speaker button for other lengths or " +
+            "Alerts still show on screen and in the match history while snoozed. Long-press the speaker button for other lengths or " +
             "to mute until you turn the sound back on.", "Snooze length"), at + 1)
-        // Under it: what a swipe on a flagged row of the main list does, each side.
-        val actions = Prefs.SWIPE_ACTIONS
-        for ((i, right) in listOf(true, false).withIndex()) {
-            val label = if (right) "Swipe right on an alert" else "Swipe left on an alert"
-            val swipe = choiceRow(label, listOf("Mute / unmute", "Hide", "None", "Whitelist", "Watchlist"), actions.indexOf(Prefs.swipeAction(this, right))) {
-                Prefs.setSwipeAction(this, right, actions[it])
-            }
-            section.addView(infoRow(swipe, "What swiping a flagged row of the main list does. Both sides can do the same thing.\n\n" +
-                "Mute / unmute: no alerts from it for 30 min, as its mute button; swiped again, alerts are back on.\n\n" +
-                "Hide: a flagged device or radio transmission stays listed as an ordinary one, a Waze report or an aircraft " +
-                "leaves the list. No alerts from it for 30 min or until the scan stops, then it comes back as it was. " +
-                "Undo at the bottom puts it back at once.\n\n" +
-                "Whitelist / Watchlist: asks to add the device to your whitelist (never flagged) or watchlist, as on its page. " +
-                "Devices only.\n\n" +
-                "None: that swipe does nothing. Aircraft and radio rows have no mute: only Hide works on them.", label), at + 2 + i)
-        }
     }
 
-    /** A setting's label with a drop-down of [items] on its right (Snooze length, the swipes); [onPick] gets the index. */
+    /** A setting's label with a drop-down of [items] on its right (Snooze length); [onPick] gets the index. */
     private fun choiceRow(label: String, items: List<String>, selected: Int, onPick: (Int) -> Unit): View {
         val row = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
@@ -3036,10 +2297,6 @@ class SettingsActivity : AppCompatActivity() {
         view.shownIf(text.isNotBlank())
     }
 
-    /**
-     * How long ordinary devices stay in the list and radar after they're last heard
-     * (favourite ones always stay 3 minutes). Saved as you slide.
-     */
     /** True while the "Test intro" button's intro plays. */
     private var introTesting = false
 
@@ -3071,83 +2328,8 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun addLiveWindowSliders() {
-        fun slider(
-            label: (Int) -> String, from: Int, to: Int, value: Int,
-            info: String = "How long a device stays in the list and radar after it was last heard. " +
-                "Favourite devices always stay 3 minutes.",
-            step: Int = 5,
-            unit: (Int) -> String = { "$it s" },
-            title: String = "Out of range",
-            save: (Int) -> Unit
-        ): Pair<com.google.android.material.slider.Slider, android.widget.TextView> {
-            val text = android.widget.TextView(this).apply {
-                textSize = 14f
-                setPadding(0, (10 * resources.displayMetrics.density).toInt(), 0, 0)
-                this.text = label(value)
-            }
-            binding.sectionScanning.addView(infoRow(text, info, title))
-            val s = com.google.android.material.slider.Slider(this).apply {
-                valueFrom = from.toFloat(); valueTo = to.toFloat(); stepSize = step.toFloat()
-                this.value = (value - value % step).coerceIn(from, to).toFloat()
-                setLabelFormatter { unit(it.toInt()) }
-                contentDescription = label(value)
-                addOnChangeListener { _, v, fromUser ->
-                    if (!fromUser) return@addOnChangeListener
-                    save(v.toInt()); text.text = label(v.toInt())
-                }
-            }
-            binding.sectionScanning.addView(s)
-            return s to text
-        }
-        slider({ "Bluetooth: off the list after $it s" }, 5, 180, Prefs.liveBleSec(this)) {
-            Prefs.setLiveBleSec(this, it)
-        }
-        slider({ if (it == 0) "Bluetooth signal bars: normal" else "Bluetooth signal bars: +$it dB" }, 0, 30, Prefs.btBarBoost(this),
-            "Bluetooth devices send weaker than WiFi, so even one right next to you can show 3 bars. This fills the " +
-                "bars on Bluetooth rows sooner. Only the bars change: the dBm shown, the distance and the alerts stay the same. " +
-                "All 4 bars light from about -39 dBm, so +10 dB lights them from -49 dBm.",
-            step = 2, unit = { "+$it dB" }, title = "Bluetooth signal bars") {
-            Prefs.setBtBarBoost(this, it)
-        }
-        // Below 30 s only with "Wi-Fi scan throttling" off in Developer options (see updateWifiSliderMin).
-        liveWifiSlider = slider(wifiLabel, Prefs.minLiveWifiSec(this), 180, Prefs.liveWifiSec(this)) {
-            Prefs.setLiveWifiSec(this, it)
-        }
-        slider({ "External hardware: off the list after $it s" }, 5, 180, Prefs.liveExternalSec(this),
-            "How long a device heard only by an ESP32 board or a USB WiFi adapter stays in the list and radar after it " +
-                "was last heard. Favourite devices always stay 3 minutes.") {
-            Prefs.setLiveExternalSec(this, it)
-        }
-        val meshTime = { sec: Int -> if (sec < 60) "$sec s" else if (sec % 60 == 0) "${sec / 60} min" else "${sec / 60} min ${sec % 60} s" }
-        slider({ "Other Sentinels: off the list after ${meshTime(it)}" }, 30, 960, Prefs.liveMeshSec(this),
-            "How long a device another Sentinel sent over the Meshtastic mesh or the internet relay stays in the list and " +
-                "radar after it arrived. Over the internet relay the sender repeats each device it still hears every 20 s, " +
-                "so any time works. Over the mesh LoRa has little air time: the sender goes through every device it hears in " +
-                "turn, flagged ones first, one packet per send interval, so with many devices a short time can empty the list " +
-                "between repeats. The sender's own setting changes nothing " +
-                "here. Flagged, favourite and following devices stay longer.", 30, meshTime) {
-            Prefs.setLiveMeshSec(this, it)
-        }
-    }
-
-    private val wifiLabel = { s: Int -> "WiFi: off the list after $s s" }
-    private var liveWifiSlider: Pair<com.google.android.material.slider.Slider, android.widget.TextView>? = null
-
-    /** The WiFi slider goes down to 5 s while scan throttling is off (the user may be back from Developer options). */
-    private fun updateWifiSliderMin() {
-        val (slider, text) = liveWifiSlider ?: return
-        val min = Prefs.minLiveWifiSec(this)
-        if (slider.valueFrom.toInt() == min) return
-        if (slider.value < min) slider.value = min.toFloat()
-        slider.valueFrom = min.toFloat()
-        // Back to the chosen value when throttling goes off again ([Prefs.liveWifiSec] keeps it).
-        slider.value = (Prefs.liveWifiSec(this).let { it - it % 5 }).coerceIn(min, 180).toFloat()
-        text.text = wifiLabel(slider.value.toInt())
-    }
-
     /**
-     * Under a category's switch: a chip per way it alerts you (the same chips as a watchlist entry's), on unless you
+     * Under a category's switch: a chip per way it alerts you, on unless you
      * turn it off. Opened by the category's ▾ ([fold]); saved at once.
      */
     private fun addCategoryAlertChips(c: Category, sw: SwitchMaterial, fold: android.widget.TextView) {
@@ -3556,9 +2738,6 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        com.rfsentinel.app.esp.EspBoards.onStatusChanged = null
-        com.rfsentinel.app.esp.OuiSpyBle.onStatusChanged = null
-        com.rfsentinel.app.esp.MeshBle.onStatusChanged = null
         stopObservingPrefetch?.invoke()
         stopObservingDeflock?.invoke()
         super.onDestroy()
@@ -3609,18 +2788,6 @@ class SettingsActivity : AppCompatActivity() {
         updateBannerButtons()
         setupSections()
 
-        // Scanning
-        binding.bleSwitch.isChecked = Prefs.bleEnabled(this)
-        binding.wifiSwitch.isChecked = Prefs.wifiEnabled(this)
-        binding.wifiBandGroup.checkIndex(Prefs.wifiBand(this).ordinal)
-        binding.scanModeGroup.checkIndex(SCAN_MODES.indexOf(Prefs.bleScanMode(this)).coerceAtLeast(0))
-        binding.bleEaseSwitch.isChecked = Prefs.bleEaseForAudio(this)
-        binding.blePassiveSwitch.isChecked = Prefs.blePassive(this)
-        binding.blePassiveSwitch.shownIf(com.rfsentinel.app.service.BleScanEngine.passiveSupported())
-        binding.bleScreenOffAllSwitch.isChecked = Prefs.bleScreenOffAll(this)
-        binding.bleScreenOffAllSwitch.shownIf(android.os.Build.VERSION.SDK_INT >= 33)
-        binding.intervalInput.setText((Prefs.scanIntervalMs(this) / 1000).toString())
-        binding.wifiThrottleButton.setOnClickListener { openWifiThrottleSetting() }
         binding.disable2gButton.setOnClickListener {
             val opened = runCatching { startActivity(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS)) }.isSuccess ||
                 runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }.isSuccess
@@ -3642,28 +2809,10 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.LENGTH_LONG
             ).show()
         }
-        updateWifiThrottleHint()
-        addLiveWindowSliders()
         binding.bootSwitch.isChecked = Prefs.autoStartOnBoot(this)
         binding.openStartSwitch.isChecked = Prefs.autoStartOnOpen(this)
         binding.carAutoSwitch.isChecked = Prefs.carAutoStart(this)
-        binding.carAutoSwitch.setOnCheckedChangeListener { _, on ->
-            if (on && Prefs.carDevices(this).isEmpty()) chooseCarDevices()
-        }
         binding.carRecordSwitch.isChecked = Prefs.carAutoRecord(this)
-        binding.carRecordSwitch.setOnCheckedChangeListener { _, on ->
-            if (on && Prefs.carDevices(this).isEmpty()) chooseCarDevices()
-        }
-        binding.carDevicesButton.setOnClickListener { chooseCarDevices() }
-        updateCarDevicesText()
-        binding.carMusicSwitch.isChecked = Prefs.carMusic(this)
-        binding.carMusicSwitch.setOnCheckedChangeListener { _, on ->
-            if (on && Prefs.carMusicApp(this) == null) chooseMusicApp()
-            else if (on && Prefs.carDevices(this).isEmpty()) chooseCarDevices()
-            updateMusicButton()
-        }
-        binding.carMusicButton.setOnClickListener { chooseMusicApp() }
-        updateMusicButton()
         binding.batteryButton.setOnClickListener {
             runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
                 .onFailure { Toast.makeText(this, "Open Android Settings > Apps > ESMER TRAFFIC > Battery", Toast.LENGTH_LONG).show() }
@@ -3685,29 +2834,10 @@ class SettingsActivity : AppCompatActivity() {
             categorySwitches[c] = sw
             switchWas[sw] = sw.isChecked
             addCategoryAlertChips(c, sw, fold)
-            if (c == Category.TRACKER) {
-                airTagSwitch = SwitchMaterial(this).apply {
-                    text = "Exclude Apple AirTags"
-                    isChecked = Prefs.excludeAirTags(this@SettingsActivity)
-                    isEnabled = sw.isChecked
-                }
-                sw.onToggle { on -> airTagSwitch?.isEnabled = on }
-                binding.categoryContainer.addView(detectRow(airTagSwitch!!).apply {
-                    setPadding((24 * resources.displayMetrics.density).toInt(), 0, 0, 0)
-                })
-            }
-            if (c == Category.ALPR) addCameraControls(sw)
+            if (c == Category.ALPR) addCameraControls()
             if (c == Category.AIRCRAFT) addAircraftControls(sw)
             if (c == Category.POLICE_REPORT) addWazeControls(sw)
         }
-        val enabledPresets = OuiWatchlist.getEnabledPresets(this)
-        presetSwitches().forEach { (key, control) ->
-            control.isChecked = key in enabledPresets
-            if (key == "france" || key == "germany") control.setOnCheckedChangeListener { _, on ->
-                if (on) com.rfsentinel.app.ui.RegionNotice.show(this, key)
-            }
-        }
-
         // Alerts
         val threshold = Prefs.alertThreshold(this)
         binding.thresholdGroup.checkIndex(when {
@@ -3724,16 +2854,9 @@ class SettingsActivity : AppCompatActivity() {
             com.rfsentinel.app.util.AlertPlayer.previewEffect(this, Prefs.detectorEffect(this))
         }
         setupAlertLevels()
-        binding.radarTopGroup.checkIndex(if (Prefs.radarNorthUp(this)) 1 else 0)
-        binding.radarDotsGroup.checkIndex(if (Prefs.radarSpinDots(this)) 1 else 0)
-        binding.radarNamesSwitch.isChecked = Prefs.radarNames(this)
-        binding.radarSweepSwitch.isChecked = Prefs.radarSweepLine(this)
         binding.vibrateSwitch.isChecked = Prefs.vibrateEnabled(this)
         binding.carMessagesSwitch.isChecked = Prefs.carMessages(this)
         setupSnoozeLength()
-        binding.radarBeepSwitch.isChecked = Prefs.radarBeep(this)
-        addLocateFeedback()
-        binding.usbQuickClearSwitch.isChecked = Prefs.usbQuickClear(this)
         binding.detectorSoundSwitch.isChecked = Prefs.detectorSound(this)
         binding.startupSweepSwitch.isChecked = Prefs.startupSweep(this)
         binding.gpsVoiceSwitch.isChecked = Prefs.gpsVoice(this)
@@ -3751,24 +2874,12 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.voiceSwitch.isChecked = Prefs.voiceEnabled(this)
         binding.shortVoiceSwitch.isChecked = Prefs.shortVoice(this)
-        binding.voiceSsidSwitch.isChecked = Prefs.voiceSsid(this)
         setupVoiceControls()
         binding.discreetSwitch.isChecked = Prefs.discreetMode(this)
         binding.fullscreenSwitch.isChecked = Prefs.fullscreen(this)
         binding.fullscreenSwitch.setOnCheckedChangeListener { _, on ->
             Prefs.setFullscreen(this, on)
             (application as com.rfsentinel.app.RFSentinelApp).applyFullscreen(this) // right away
-        }
-        // Built here, not in the XML: the Settings binding is at Java's parameter limit.
-        (binding.listSizeGroup.parent as android.view.ViewGroup).let { box ->
-            val sw = SwitchMaterial(this).apply {
-                text = "Status colours"
-                bindLive(Prefs.statusColours(this@SettingsActivity)) { Prefs.setStatusColours(this@SettingsActivity, it) }
-            }
-            box.addView(sw, box.indexOfChild(binding.listSizeGroup) + 1)
-            info(sw, "A box on each flagged row while it's in range: green far, yellow nearby, orange close, red very close, " +
-                "and CLOSING when its signal is rising fast. Signal strength only roughly tells distance, so take it as a hint. " +
-                "Alert rows still flash as before.")
         }
         binding.listSizeGroup.checkIndex(Prefs.listSize(this).ordinal)
         binding.listSizeGroup.setOnCheckedChangeListener { group, _ ->
@@ -3827,54 +2938,12 @@ class SettingsActivity : AppCompatActivity() {
                     .show()
             }
         }
-        binding.dedupeInput.setText((Prefs.dedupeWindowMs(this) / 60000).toString())
 
         // Location
-        binding.followSwitch.isChecked = Prefs.followerAlerts(this)
-        binding.placeWatchSwitch.isChecked = Prefs.placeWatch(this)
-        updateTrackerIgnoreText()
-        updateEspStatus()
-        com.rfsentinel.app.esp.EspBoards.onStatusChanged = { runOnUiThread { updateEspStatus() } }
-        com.rfsentinel.app.esp.OuiSpyBle.onStatusChanged = { runOnUiThread { updateEspStatus() } }
-        com.rfsentinel.app.esp.MeshBle.onStatusChanged = { runOnUiThread { updateEspStatus() } }
-        binding.ouiSpyButton.setOnClickListener { pairOuiSpy() }
-        binding.meshRadioButton.setOnClickListener { pairMeshRadio() }
-        binding.ouiSpyEnginesButton.setOnClickListener { chooseOuiSpyEngines() }
-        binding.linkButton.setOnClickListener { startActivity(Intent(this, com.rfsentinel.app.ui.SentinelLinkActivity::class.java)) }
-        binding.linkSaveSwitch.isChecked = Prefs.saveLinked(this)
-        binding.linkSaveSwitch.setOnCheckedChangeListener { _, on -> Prefs.setSaveLinked(this, on) }
-        binding.linkWifiShareSwitch.isChecked = Prefs.linkWifiShare(this)
-        binding.linkWifiShareSwitch.setOnCheckedChangeListener { _, on -> Prefs.setLinkWifiShare(this, on) }
-        binding.usbWifiLogButton.setOnClickListener { pickHardwareLog() }
-        binding.allLogsButton.setOnClickListener { exportAllHardwareLogs() }
-        // FOSS build: an adapter waiting for its chip firmware asks to download it.
-        binding.usbWifiText.setOnClickListener { com.rfsentinel.app.usb.FirmwarePrompt.show(this) { updateEspStatus() } }
-        binding.usbBtText.setOnClickListener { com.rfsentinel.app.usb.FirmwarePrompt.show(this) { updateEspStatus() } }
-        if (intent.getBooleanExtra(com.rfsentinel.app.usb.FirmwarePrompt.EXTRA, false)) {
-            intent.removeExtra(com.rfsentinel.app.usb.FirmwarePrompt.EXTRA)
-            com.rfsentinel.app.usb.FirmwarePrompt.show(this) { updateEspStatus() }
-        }
-        binding.pcapButton.setOnClickListener { togglePcap() }
-        binding.pcapShareButton.setOnClickListener { sharePcap() }
-        updatePcap()
-        binding.trackerIgnoreButton.setOnClickListener {
-            com.rfsentinel.app.data.TrackerMutes.clear(this)
-            Prefs.setTrackerFollowPausedUntil(this, 0L)
-            updateTrackerIgnoreText()
-            Toast.makeText(this, "Tracker warnings back to normal", Toast.LENGTH_SHORT).show()
-        }
-        binding.followMinutesInput.setText(Prefs.followMinMinutes(this).toString())
-        placeFields.forEach { (key, field) -> field.setText(Prefs.placeWatchValue(this, key).toString()) }
-        binding.placeWatchOptions.shownIf(binding.placeWatchSwitch.isChecked)
-        binding.placeWatchSwitch.onToggle { binding.placeWatchOptions.shownIf(it) }
-        binding.followMetersInput.setText(Prefs.followMinMeters(this).toString())
+        updateSdrStatus()
+        binding.allLogsButton.setOnClickListener { exportSdrLog() }
         binding.gpsSwitch.isChecked = Prefs.gpsTaggingEnabled(this)
-        binding.pinpointSwitch.isChecked = Prefs.pinpointFlagged(this)
-        binding.pinpointAlertsSwitch.isChecked = Prefs.pinpointAlertsOnly(this)
         binding.autoRecordSwitch.isChecked = Prefs.autoRecordTrace(this)
-        binding.traceEveryPingSwitch.isChecked = Prefs.traceEveryPing(this)
-        binding.ouiSpyRelaySwitch.isChecked = Prefs.ouiSpyRelayAll(this)
-        binding.ouiSpyPhoneBleSwitch.isChecked = Prefs.ouiSpyPhoneBle(this)
         binding.screenModeGroup.checkIndex(Prefs.screenMode(this).ordinal)
         binding.knownAlprSwitch.isChecked = Prefs.knownAlprAlerts(this)
         binding.cellChangeSwitch.isChecked = Prefs.cellChangeAlerts(this)
@@ -3883,32 +2952,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.autoCamerasSwitch.isChecked = Prefs.autoCameras(this)
         setupMapSection()
         setupNavSection()
-        setupDeviceUnits()
+        setupUnits()
         if (Prefs.SDR) setupRadioSection()
-        setupLiveExport()
-        if (Prefs.WIFI) setupWigleAccount()
         addDetails()
         setupRecenterDelay()
-        binding.hideTrustedSwitch.isChecked = Prefs.hideWhitelisted(this)
-        binding.hideTrustedSwitch.setOnCheckedChangeListener { _, on -> Prefs.setHideWhitelisted(this, on) }
-        binding.usbLightSwitch.isChecked = Prefs.usbAdapterLight(this)
-        binding.usbLightSwitch.setOnCheckedChangeListener { _, on ->
-            Prefs.setUsbAdapterLight(this, on)
-            com.rfsentinel.app.usb.Rtl8821auMonitor.lightEnabled = on // live, also while scanning
-        }
-        binding.usbBtSwitch.isChecked = Prefs.usbBluetooth(this)
-        binding.usbBtSwitch.setOnCheckedChangeListener { _, on ->
-            Prefs.setUsbBluetooth(this, on)
-            com.rfsentinel.app.usb.UsbBluetooth.settingChanged(this) // starts or stops it live while scanning
-            updateEspStatus()
-        }
-        binding.usbLogAllSwitch.isChecked = Prefs.usbWifiLogAll(this)
-        binding.usbLogAllSwitch.setOnCheckedChangeListener { _, on ->
-            Prefs.setUsbWifiLogAll(this, on)
-            com.rfsentinel.app.usb.UsbWifi.logAll = on // live, also while scanning
-        }
-        binding.rtl5gSwitch.isChecked = Prefs.rtl8821au5g(this)
-        binding.rtl5gSwitch.setOnCheckedChangeListener { _, on -> Prefs.setRtl8821au5g(this, on) }
         binding.autoUpdateSwitch.isChecked = Prefs.autoUpdateCheck(this)
         binding.prereleaseSwitch.isChecked = Prefs.updatePrereleases(this)
         fun showRadius(km: Int) {
@@ -3968,34 +3015,15 @@ class SettingsActivity : AppCompatActivity() {
         // Data
         binding.retentionInput.setText(Prefs.retentionDays(this).toString())
         binding.exportAllButton.setOnClickListener { com.rfsentinel.app.util.Exporter.showExportMenu(this) }
-        binding.importHistoryButton.setOnClickListener {
-            startActivity(Intent(this, com.rfsentinel.app.ui.DeviceHistoryActivity::class.java)
-                .putExtra(com.rfsentinel.app.ui.DeviceHistoryActivity.EXTRA_IMPORT, true))
-        }
         binding.backupSettingsButton.setOnClickListener { backupPicker.launch(com.rfsentinel.app.util.SettingsBackup.fileName()) }
         binding.restoreSettingsButton.setOnClickListener { restorePicker.launch(arrayOf("application/json", "text/plain", "*/*")) }
-        // Lists, tools & about (moved here from the main screen's menu).
-        binding.openWatchlistButton.setOnClickListener { startActivity(Intent(this, com.rfsentinel.app.ouilist.OuiListActivity::class.java)) }
-        binding.openWhitelistButton.setOnClickListener { startActivity(Intent(this, com.rfsentinel.app.whitelist.WhitelistActivity::class.java)) }
-        binding.ignoredSsidsButton.setOnClickListener { editIgnoredSsids() }
-        updateIgnoredSsidsButton()
+        // Tools & about (moved here from the main screen's menu).
         binding.checkUpdateButton.setOnClickListener { com.rfsentinel.app.util.UpdateChecker.check(this) }
         binding.aboutButton.setOnClickListener { com.rfsentinel.app.ui.AboutDialog.show(this) }
         binding.exportCrashLogButton.setOnClickListener { com.rfsentinel.app.util.CrashLog.share(this) }
         binding.clearCrashLogButton.setOnClickListener {
             com.rfsentinel.app.util.CrashLog.clear(this)
             Toast.makeText(this, "Crash log cleared", Toast.LENGTH_SHORT).show()
-        }
-        binding.forgetHistoryButton.setOnClickListener {
-            confirm("Forget device history?", "New/returning status, detect counts and the cell towers remembered for the fake-cell checks start over. Favorites and devices you named or noted are kept.") {
-                lifecycleScope.launch {
-                    AppDatabase.getInstance(this@SettingsActivity).knownDeviceDao().clearNonFavorites()
-                    AppDatabase.getInstance(this@SettingsActivity).deviceDetailsDao().pruneOrphans()
-                    com.rfsentinel.app.service.CellMonitor.forget(this@SettingsActivity)
-                    com.rfsentinel.app.service.CellTowerStore.forget(this@SettingsActivity)
-                    Toast.makeText(this@SettingsActivity, "Device history cleared", Toast.LENGTH_SHORT).show()
-                }
-            }
         }
         binding.clearLogButton.setOnClickListener {
             confirm("Clear match history?", "Deletes every logged match. Export first if you need a copy.") {
@@ -4010,68 +3038,13 @@ class SettingsActivity : AppCompatActivity() {
         loaded = true
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        if (intent.getBooleanExtra(com.rfsentinel.app.usb.FirmwarePrompt.EXTRA, false))
-            com.rfsentinel.app.usb.FirmwarePrompt.show(this) { updateEspStatus() }
-    }
-
     override fun onResume() {
         super.onResume()
-        updateLinkStatus()
         // Back from the theme maker: its themes may have changed.
         if (loaded) buildThemeList()
-        updatePcap()
         updateUsbPickers()
-        // The user may be coming back from Developer options.
-        updateWifiThrottleHint()
         showNote(aircraftStatusText, com.rfsentinel.app.online.OnlineWatch.aircraftStatus)
         showNote(wazeStatusText, com.rfsentinel.app.online.OnlineWatch.wazeStatus)
-    }
-
-    private fun updateWifiThrottleHint() {
-        updateWifiSliderMin()
-        val throttled = Prefs.wifiScanThrottled(this)
-        binding.wifiThrottleText.text = if (throttled)
-            "Android throttles WiFi scans: under 30 s is wasted unless you turn it off"
-        else
-            "Scan throttling is off: down to 5 s works"
-        binding.wifiThrottleButton.shownIf(throttled)
-    }
-
-    /**
-     * Opens Developer options scrolled to "Wi-Fi scan throttling", highlighted (Settings'
-     * fragment-args key; ignored on phones that don't support it, which just open the
-     * list). If they aren't unlocked yet, opens About phone instead and says how.
-     */
-    private fun openWifiThrottleSetting() {
-        val devEnabled = runCatching {
-            Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0
-        }.getOrDefault(false)
-        if (devEnabled && runCatching {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-                    .putExtra(":settings:fragment_args_key", "wifi_scan_throttling")
-                    .putExtra(":settings:show_fragment_args",
-                        android.os.Bundle().apply { putString(":settings:fragment_args_key", "wifi_scan_throttling") }))
-            }.isSuccess
-        ) {
-            Toast.makeText(this, "Turn off the highlighted \"Wi-Fi scan throttling\"", Toast.LENGTH_LONG).show()
-            return
-        }
-        // Explain first, then open About phone: a dialog shown behind it would go unseen.
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Unlock Developer options first")
-            .setMessage(
-                "1. In About phone, tap \"Build number\" 7 times (enter your PIN if asked).\n" +
-                    "2. Come back here and tap \"Open Developer options\" again.\n" +
-                    "3. Under Networking, turn off \"Wi-Fi scan throttling\"."
-            )
-            .setPositiveButton("Open About phone") { _, _ ->
-                runCatching { startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
-                    .onFailure { Toast.makeText(this, "Open Settings → About phone", Toast.LENGTH_LONG).show() }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     private fun confirm(title: String, message: String, action: () -> Unit) {
@@ -4098,41 +3071,21 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun save() {
-        Prefs.setBleEnabled(this, binding.bleSwitch.isChecked)
-        Prefs.setWifiEnabled(this, binding.wifiSwitch.isChecked)
-        Prefs.setWifiBand(this, Prefs.WifiBand.entries.getOrElse(binding.wifiBandGroup.checkedIndex) { Prefs.WifiBand.ALL })
-        Prefs.setBleScanMode(this, SCAN_MODES.getOrElse(binding.scanModeGroup.checkedIndex) { ScanSettings.SCAN_MODE_LOW_LATENCY })
-        Prefs.setBleEaseForAudio(this, binding.bleEaseSwitch.isChecked)
-        Prefs.setBlePassive(this, binding.blePassiveSwitch.isChecked)
-        Prefs.setBleScreenOffAll(this, binding.bleScreenOffAllSwitch.isChecked)
-        val intervalSec = binding.intervalInput.text.toString().toLongOrNull() ?: 30L
-        Prefs.setScanIntervalMs(this, intervalSec.coerceAtLeast(5) * 1000L)
         Prefs.setAutoStartOnBoot(this, binding.bootSwitch.isChecked)
         Prefs.setAutoStartOnOpen(this, binding.openStartSwitch.isChecked)
         Prefs.setCarAutoStart(this, binding.carAutoSwitch.isChecked)
         Prefs.setCarAutoRecord(this, binding.carRecordSwitch.isChecked)
-        Prefs.setCarMusic(this, binding.carMusicSwitch.isChecked)
 
-        categorySwitches.forEach { (c, sw) -> if (c != Category.MOBILE_PRINTER || moved(sw)) Prefs.setCategoryEnabled(this, c, sw.isChecked) }
-        airTagSwitch?.let { Prefs.setExcludeAirTags(this, it.isChecked) }
-        flockSwitch?.let { Prefs.setFlockCameras(this, it.isChecked) }
+        categorySwitches.forEach { (c, sw) -> Prefs.setCategoryEnabled(this, c, sw.isChecked) }
         mappedCamerasSwitch?.let { if (moved(it)) Prefs.setMappedCameras(this, it.isChecked) }
         wazeKeyInput?.let { input ->
             val key = input.text.toString().trim()
             val name = com.rfsentinel.app.online.OnlineWatch.WAZE_KEY_NAME
             if (key != com.rfsentinel.app.util.SecureStore.get(this, name).orEmpty()) com.rfsentinel.app.util.SecureStore.put(this, name, key)
         }
-        OuiWatchlist.setEnabledPresets(this, presetSwitches().filterValues { it.isChecked }.keys)
 
         Prefs.setAlertThreshold(this, intArrayOf(0, 50, 80).getOrElse(binding.thresholdGroup.checkedIndex) { 50 })
         Prefs.setSoundEnabled(this, binding.soundSwitch.isChecked)
-        Prefs.setRadarNorthUp(this, binding.radarTopGroup.checkedIndex == 1)
-        Prefs.setRadarSpinDots(this, binding.radarDotsGroup.checkedIndex == 1)
-        Prefs.setRadarNames(this, binding.radarNamesSwitch.isChecked)
-        Prefs.setRadarSweepLine(this, binding.radarSweepSwitch.isChecked)
-        Prefs.setRadarBeep(this, binding.radarBeepSwitch.isChecked)
-        locateFeedbackGroup?.let { g -> Prefs.setLocateFeedback(this, Prefs.LocateFeedback.entries[g.checkedIndex.coerceAtLeast(0)]) }
-        Prefs.setUsbQuickClear(this, binding.usbQuickClearSwitch.isChecked)
         Prefs.setDetectorSound(this, binding.detectorSoundSwitch.isChecked)
         Prefs.setStartupSweep(this, binding.startupSweepSwitch.isChecked)
         Prefs.setGpsVoice(this, binding.gpsVoiceSwitch.isChecked)
@@ -4141,31 +3094,14 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setCarMessages(this, binding.carMessagesSwitch.isChecked)
         Prefs.setVoiceEnabled(this, binding.voiceSwitch.isChecked)
         Prefs.setShortVoice(this, binding.shortVoiceSwitch.isChecked)
-        Prefs.setVoiceSsid(this, binding.voiceSsidSwitch.isChecked)
         Prefs.setDiscreetMode(this, binding.discreetSwitch.isChecked)
         Prefs.setThreatBubble(this, binding.bubbleSwitch.isChecked)
         if (!binding.bubbleSwitch.isChecked) com.rfsentinel.app.ui.ThreatBubble.hide(this)
         Prefs.setFloatingMap(this, binding.floatingMapSwitch.isChecked)
         if (!binding.floatingMapSwitch.isChecked) com.rfsentinel.app.ui.FloatingMap.hide(this)
-        val dedupeMin = binding.dedupeInput.text.toString().toLongOrNull() ?: 5L
-        Prefs.setDedupeWindowMs(this, dedupeMin.coerceAtLeast(1) * 60000L)
 
-        Prefs.setFollowerAlerts(this, binding.followSwitch.isChecked)
-        Prefs.setPlaceWatch(this, binding.placeWatchSwitch.isChecked)
-        placeFields.forEach { (key, field) ->
-            // "60" for the signal means -60: a level is never positive.
-            val v = field.text.toString().trim().toIntOrNull()?.let { if (key == "min_rssi" && it > 0) -it else it }
-            Prefs.setPlaceWatchValue(this, key, v)
-        }
-        Prefs.setFollowMinMinutes(this, (binding.followMinutesInput.text.toString().toIntOrNull() ?: 10).coerceIn(2, 240))
-        Prefs.setFollowMinMeters(this, (binding.followMetersInput.text.toString().toIntOrNull() ?: 800).coerceIn(100, 50_000))
         Prefs.setGpsTaggingEnabled(this, binding.gpsSwitch.isChecked)
-        Prefs.setPinpointFlagged(this, binding.pinpointSwitch.isChecked)
-        Prefs.setPinpointAlertsOnly(this, binding.pinpointAlertsSwitch.isChecked)
         Prefs.setAutoRecordTrace(this, binding.autoRecordSwitch.isChecked)
-        Prefs.setTraceEveryPing(this, binding.traceEveryPingSwitch.isChecked)
-        Prefs.setOuiSpyRelayAll(this, binding.ouiSpyRelaySwitch.isChecked)
-        Prefs.setOuiSpyPhoneBle(this, binding.ouiSpyPhoneBleSwitch.isChecked)
         Prefs.setScreenMode(this, Prefs.ScreenMode.entries.getOrElse(binding.screenModeGroup.checkedIndex) { Prefs.ScreenMode.ON_WHILE_CHARGING })
         com.rfsentinel.app.ui.ScreenAwake.apply(this)
         Prefs.setKnownAlprAlerts(this, binding.knownAlprSwitch.isChecked)

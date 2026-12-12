@@ -65,8 +65,8 @@ object AlertPlayer {
     private var focusRequest: AudioFocusRequestCompat? = null
 
     /**
-     * [off]: the ways this device's watchlist entry says not to alert ([AlertKind]). [voiceKey]: what the
-     * words are about ([VoiceQueue.Item.key]), when two devices can share them.
+     * [off]: the ways its category says not to alert ([AlertKind]). [voiceKey]: what the
+     * words are about ([VoiceQueue.Item.key]), when two alerts can share them.
      */
     fun play(context: Context, tier: Tier, spoken: String?, following: Boolean = false, off: Set<AlertKind> = emptySet(),
              voiceKey: String? = null) {
@@ -117,7 +117,7 @@ object AlertPlayer {
 
     /**
      * The alert sound for [tier] in [style] (not [Beeper.STYLE_NONE]) at [gain]: our own beeps (1 weak, 2 probable,
-     * 3 strong, long-short-long following), the radar-detector effect, or a calm sound - on the alert volume, like Locate:
+     * 3 strong, long-short-long following), the radar-detector effect, or a calm sound - on the alert volume:
      * the notification chime was too soft and too quiet. Returns how long it plays (ms), 0 if it didn't.
      */
     private fun alertSound(context: Context, attrs: AudioAttributes, style: Int, tier: Tier, following: Boolean, gain: Float): Int {
@@ -252,30 +252,6 @@ object AlertPlayer {
 
     /** Loads the recorded sounds so the first alert can use them. */
     fun preload(context: Context) = SoundClips.preload(context, toneAttributes(context))
-
-    /**
-     * One Locate tick (the device screen's proximity beeps): a pulse in the radar-detector sound style, else a
-     * short beep. Started by the user, so it plays whatever the alert settings, on the chosen phone volume.
-     */
-    fun locateTick(context: Context, rssi: Int) {
-        val how = Prefs.locateFeedback(context)
-        if (how != Prefs.LocateFeedback.VIBRATION) {
-            val attrs = toneAttributes(context, false)
-            val gain = Prefs.alertGain(context, critical = false)
-            if (Prefs.detectorSound(context)) detectorTick(context, attrs, gain) else Beeper.play(attrs, listOf(60 to 0), gain)
-        }
-        if (how != Prefs.LocateFeedback.BEEPS) Beeper.vibeTap(rssi).let { (ms, amp) ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) vibrator(context)?.vibrate(VibrationEffect.createOneShot(ms, amp))
-            else @Suppress("DEPRECATION") vibrator(context)?.vibrate(ms)
-        }
-    }
-
-    /** Locate: the device was just heard stronger than ever on this hunt ("warmer"): a short rising chirp and a tap (a double tap when silent). */
-    fun locateWarmer(context: Context) {
-        if (Prefs.locateFeedback(context) == Prefs.LocateFeedback.VIBRATION) { vibrate(context, longArrayOf(0, 25, 70, 25)); return }
-        Beeper.playTones(toneAttributes(context, false), listOf(Beeper.Tone(70, 2_100.0, 3_100.0)), Prefs.alertGain(context, critical = false))
-        vibrate(context, longArrayOf(0, 25))
-    }
 
     /**
      * When a scan starts: the optional intro sound, else the radar-detector power-on sweep

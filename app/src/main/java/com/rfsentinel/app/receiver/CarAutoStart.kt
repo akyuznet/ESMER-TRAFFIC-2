@@ -1,10 +1,7 @@
 package com.rfsentinel.app.receiver
 
-import android.bluetooth.BluetoothDevice
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.launch
 import com.rfsentinel.app.RFSentinelApp
@@ -14,12 +11,9 @@ import com.rfsentinel.app.util.Permissions
 import com.rfsentinel.app.util.Prefs
 
 /**
- * Starts scanning (and, if chosen, a trace) when the phone connects to your car (its
- * Bluetooth, chosen in Settings, or Android Auto) and stops it when you leave - but only
- * if it was started this way, so a scan or trace you started yourself is never cut off.
- *
- * Android lets an app start a foreground service from the background for
- * Bluetooth broadcasts that need BLUETOOTH_CONNECT, which is what makes this work.
+ * Starts scanning (and, if chosen, a trace) when the phone connects to Android Auto and stops
+ * it when you leave - but only if it was started this way, so a scan or trace you started
+ * yourself is never cut off.
  */
 object CarAutoStart {
 
@@ -74,26 +68,6 @@ object CarAutoStart {
     private fun refreshLocation(context: Context) {
         if (ScanForegroundService.isRunning) runCatching {
             context.startService(Intent(context, ScanForegroundService::class.java).setAction(ScanForegroundService.ACTION_REFRESH_LOCATION))
-        }
-    }
-}
-
-/** Bluetooth connect / disconnect of one of the chosen car devices. */
-class CarBluetoothReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33) {
-            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-        } else {
-            @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-        }
-        val address = device?.address ?: return
-        if (address !in Prefs.carDevices(context)) return
-        when (intent.action) {
-            BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                CarAutoStart.onCarConnected(context, "car Bluetooth connected")
-                if (Prefs.carMusic(context)) Prefs.carMusicApp(context)?.let { CarMusic.play(context, it, goAsync()) }
-            }
-            BluetoothDevice.ACTION_ACL_DISCONNECTED -> CarAutoStart.onCarDisconnected(context, "car Bluetooth disconnected")
         }
     }
 }

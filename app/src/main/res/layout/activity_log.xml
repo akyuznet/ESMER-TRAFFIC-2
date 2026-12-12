@@ -59,6 +59,6 @@
         android:gravity="center"
         android:padding="24dp"
         android:textColor="?android:attr/textColorSecondary"
-        android:text="No watchlist matches logged yet." />
+        android:text="No alerts logged yet." />
     </FrameLayout>
 </LinearLayout>

@@ -79,9 +79,6 @@ object CrashLog {
         val noted = exits.filter { it.timestamp > since && noteworthy(it.reason, it.importance) }.sortedBy { it.timestamp }
         prefs.edit().putLong("exits_seen", maxOf(newest, seen)).apply()
         if (noted.isNotEmpty()) append(context, noted.joinToString("") { exitEntry(it) }, prompt = noted.any { !swipedAway(it.description) })
-        // Killed along with the phone's Bluetooth during an extended scan: counts against that scan.
-        if (Prefs.bleExtendedRunning(context) && noted.any { it.reason == ApplicationExitInfo.REASON_DEPENDENCY_DIED })
-            com.rfsentinel.app.service.BleScanEngine.strike(context, "the app was killed with a service it used")
     }
 
     /** Worth logging: not a normal end (closed, force-stopped, updated) nor a crash [install] already logged. */

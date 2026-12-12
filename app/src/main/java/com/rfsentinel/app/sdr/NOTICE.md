@@ -44,6 +44,7 @@ IMBE is a voice coding method of Digital Voice Systems, Inc. (DVSI); the P25 sta
 
 | Part | Origin | License |
 |---|---|---|
+| RTL-SDR driver (`sdr/RtlSdr.kt`: RTL2832U baseband, R820T / R828D tuner, RTL-SDR Blog V4 and V4L band switching) | [librtlsdr](https://github.com/osmocom/rtl-sdr) (osmocom: Steve Markgraf, Dimitri Stolnikov and others; R82xx code by Mauro Carvalho Chehab and Steve Markgraf; Blog V4 support by RTL-SDR Blog) | GPL-2.0-or-later |
 | Automatic frequency correction (`FreqCorrection.kt`): correct the tuner by the error a decoder measures on a channel of known frequency | Idea from [SDRTrunk](https://github.com/DSheirer/sdrtrunk) `TunerFrequencyErrorManager` (C) 2014-2026 Dennis Sheirer; written anew | GPL-3.0-or-later |
 | Bias-tee on GPIO 0 (`RtlSdr.setBiasTee`) | [rtl-sdr-blog](https://github.com/rtlsdrblog/rtl-sdr-blog) librtlsdr `rtlsdr_set_bias_tee` | GPL-2.0-or-later |
 | ADS-B demodulator at 2.4 MS/s (`ModeS.Demod`): preamble match at five sample phases, phase-aware bit slicing, best-scoring phase kept | Port of [dump1090-fa](https://github.com/flightaware/dump1090) `demod_2400.c`, Copyright (c) 2014, 2015 Oliver Jowett | GPL-2.0-or-later |

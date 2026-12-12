@@ -50,32 +50,6 @@ class SignalBarsView @JvmOverloads constructor(context: Context, attrs: Attribut
     }
 }
 
-/** A thin horizontal bar filled to [fraction], for confidence on list rows. */
-class LevelBarView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
-    private var fraction = 0f
-    private var color = ChipStyle.accent(context).first
-    private val ink = ChipStyle.onSurface(context)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
-    /** The empty part's colour, for a bar on a background of its own (the live read card); default a faint ink. */
-    var track: Int? = null
-
-    fun set(fraction: Float, color: Int) { this.fraction = fraction.coerceIn(0f, 1f); this.color = color; invalidate() }
-
-    override fun onMeasure(w: Int, h: Int) =
-        setMeasuredDimension(MeasureSpec.getSize(w), resolveSize((4 * dp).toInt(), h))
-
-    override fun onDraw(canvas: Canvas) {
-        val r = height / 2f
-        rect.set(0f, 0f, width.toFloat(), height.toFloat())
-        paint.color = track ?: alpha(ink, 0x22); canvas.drawRoundRect(rect, r, r, paint)
-        if (fraction > 0f) {
-            rect.right = width * fraction
-            paint.color = color; canvas.drawRoundRect(rect, r, r, paint)
-        }
-    }
-}
-
 /** A ring filled to [percent] with the number in the middle and a caption under it. */
 class ConfidenceRingView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     private var percent = 0
@@ -123,87 +97,6 @@ class ConfidenceRingView @JvmOverloads constructor(context: Context, attrs: Attr
         text.textSize = r * 0.24f
         if (text.measureText(caption) > r * 1.5f) text.textSize *= r * 1.5f / text.measureText(caption)
         canvas.drawText(caption, cx, cy + r * 0.48f, text)
-    }
-}
-
-/**
- * The device's signal as a half-dial (−100 to −30 dBm) that warms from blue to red as it gets
- * stronger, with the reading in the middle and whether you're getting closer: a hot / cold finder.
- */
-class SignalGaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
-    private var dbm: Int? = null
-    private var best: Int? = null
-    private var trend = 0
-    private val ink = ChipStyle.onSurface(context)
-    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val oval = RectF()
-    private var shown = 0f
-
-    /** [trend]: 1 getting closer, -1 moving away, 0 steady. */
-    fun set(dbm: Int?, best: Int?, trend: Int) {
-        this.dbm = dbm; this.best = best; this.trend = trend
-        contentDescription = dbm?.let { "$it dBm, " + trendText() } ?: "not heard"
-        invalidate()
-    }
-
-    private fun trendText() = when (trend) { 1 -> "getting closer"; -1 -> "moving away"; else -> "steady" }
-
-    private fun heat(level: Float) = VisualMode.heat(level)
-
-    override fun onMeasure(w: Int, h: Int) {
-        val width = MeasureSpec.getSize(w)
-        setMeasuredDimension(width, resolveSize((width * 0.62f).toInt().coerceIn((150 * dp).toInt(), (230 * dp).toInt()), h))
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val stroke = 16 * dp
-        val r = min(width / 2f - stroke, height - stroke - 30 * dp)
-        val cx = width / 2f; val cy = stroke / 2 + r + 4 * dp
-        oval.set(cx - r, cy - r, cx + r, cy + r)
-        arc.strokeWidth = stroke
-        // The track, in ticks of colour so the scale reads at a glance.
-        val steps = 28
-        for (i in 0 until steps) {
-            arc.color = alpha(heat(i / (steps - 1f)), 0x40)
-            canvas.drawArc(oval, 180f + i * 180f / steps + 1f, 180f / steps - 2f, false, arc)
-        }
-        val target = VisualMode.dbmLevel(dbm)
-        shown += (target - shown) * 0.2f
-        if (abs(target - shown) > 0.003f) postInvalidateOnAnimation() else shown = target
-        val lit = (shown * steps).toInt()
-        for (i in 0 until lit) {
-            arc.color = heat(i / (steps - 1f))
-            canvas.drawArc(oval, 180f + i * 180f / steps + 1f, 180f / steps - 2f, false, arc)
-        }
-        // Best reading so far: a small notch.
-        best?.let {
-            val a = Math.toRadians(180.0 + 180.0 * VisualMode.dbmLevel(it))
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = 2.5f * dp }
-            canvas.drawLine(cx + ((r - stroke) * cos(a)).toFloat(), cy + ((r - stroke) * sin(a)).toFloat(),
-                cx + ((r + stroke) * cos(a)).toFloat(), cy + ((r + stroke) * sin(a)).toFloat(), p)
-        }
-        val color = if (dbm == null) alpha(ink, 0x88) else heat(target)
-        text.color = color
-        text.typeface = Typeface.DEFAULT_BOLD
-        text.textSize = r * 0.42f
-        canvas.drawText(dbm?.toString() ?: "--", cx, cy - r * 0.12f, text)
-        text.typeface = Typeface.DEFAULT
-        text.textSize = 12 * dp
-        text.color = alpha(ink, 0xAA)
-        canvas.drawText("dBm", cx, cy + 8 * dp, text)
-        if (dbm != null) {
-            text.typeface = Typeface.DEFAULT_BOLD
-            text.textSize = 15 * dp
-            text.color = when (trend) { 1 -> 0xFFD0503C.toInt(); -1 -> 0xFF3D7BD9.toInt(); else -> alpha(ink, 0xCC) }
-            val label = when (trend) { 1 -> "▲ Getting closer"; -1 -> "▼ Moving away"; else -> "● Steady" }
-            canvas.drawText(label, cx, cy + 28 * dp, text)
-        }
-        text.typeface = Typeface.DEFAULT
-        text.textSize = 10 * dp
-        text.color = alpha(ink, 0x88)
-        canvas.drawText("−100", cx - r, cy + 18 * dp, text)
-        canvas.drawText("−30", cx + r, cy + 18 * dp, text)
     }
 }
 
@@ -503,19 +396,18 @@ class AircraftRadarView @JvmOverloads constructor(context: Context, attrs: Attri
     }
 }
 
-/** A trace's route as an outline (north up, kept to its own shape), with its flagged devices as dots. */
+/** A trace's route as an outline (north up, kept to its own shape). */
 class RouteOutlineView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     private var points: List<Pair<Double, Double>> = emptyList()
-    private var flagged: List<Pair<Double, Double>> = emptyList()
     private var color = ChipStyle.accent(context).first
     private val ink = ChipStyle.onSurface(context)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
 
-    fun set(points: List<Pair<Double, Double>>, flagged: List<Pair<Double, Double>>, color: Int) {
-        this.points = points; this.flagged = flagged; this.color = color
-        contentDescription = if (points.size < 2) "No route" else "Route, ${flagged.size} flagged along it"
+    fun set(points: List<Pair<Double, Double>>, color: Int) {
+        this.points = points; this.color = color
+        contentDescription = if (points.size < 2) "No route" else "Route"
         invalidate()
     }
 
@@ -544,8 +436,6 @@ class RouteOutlineView @JvmOverloads constructor(context: Context, attrs: Attrib
         canvas.drawCircle(x(points.first().second), y(points.first().first), 3.5f * dp, dot)
         dot.color = ink
         canvas.drawCircle(x(points.last().second), y(points.last().first), 3.5f * dp, dot)
-        dot.color = 0xFFD0503C.toInt()
-        for (f in flagged) canvas.drawCircle(x(f.second), y(f.first), 3f * dp, dot)
     }
 }
 

@@ -9,19 +9,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
-        DetectionEntity::class, WhitelistEntity::class, KnownDeviceEntity::class,
-        TripEntity::class, TripPointEntity::class, TripDeviceEntity::class, DeviceDetailsEntity::class,
-        TripPingEntity::class
+        DetectionEntity::class, TripEntity::class, TripPointEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun detectionDao(): DetectionDao
-    abstract fun whitelistDao(): WhitelistDao
-    abstract fun knownDeviceDao(): KnownDeviceDao
     abstract fun tripDao(): TripDao
-    abstract fun deviceDetailsDao(): DeviceDetailsDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
@@ -125,13 +120,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Bluetooth and WiFi device features removed: drops the whitelist, the device history, the saved device pages,
+         * the devices and sightings kept with traces, and the saved device snapshots. Keeps the match history and traces.
+         */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS whitelist")
+                db.execSQL("DROP TABLE IF EXISTS known_devices")
+                db.execSQL("DROP TABLE IF EXISTS device_details")
+                db.execSQL("DROP TABLE IF EXISTS trip_devices")
+                db.execSQL("DROP TABLE IF EXISTS trip_pings")
+                db.execSQL("DELETE FROM trips WHERE kind = 'snapshot'")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "rfsentinel.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build().also { INSTANCE = it }
             }
         }
     }

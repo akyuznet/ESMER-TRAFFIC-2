@@ -16,9 +16,7 @@ import com.rfsentinel.app.R
 object VisualMode {
 
     enum class Screen(val key: String, val label: String) {
-        DEVICE_LIST("list", "Device list"),
         STATUS("status", "Status bar"),
-        DEVICE_DETAIL("detail", "Device details"),
         SATELLITES("gnss", "Satellites"),
         CELLS("cells", "Cell towers"),
         WAZE("waze", "Waze status"),

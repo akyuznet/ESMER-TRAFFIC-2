@@ -3,7 +3,6 @@ package com.rfsentinel.app.ui
 import com.rfsentinel.app.online.PoliceAircraft
 import com.rfsentinel.app.util.Units
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class AircraftTextTest {
@@ -18,11 +17,5 @@ class AircraftTextTest {
         Units.imperial = true
         assertEquals("alt 4,300 ft", AircraftActivity.altitude(plane(4300)))
         Units.imperial = false
-    }
-
-    @Test
-    fun aircraftAreNotDevices() {
-        assertFalse(DeviceFilter.AIRCRAFT in com.rfsentinel.app.car.DeviceListScreen.CAR_FILTERS)
-        assertEquals(DeviceFilter.AIRCRAFT, DeviceFilter.parse("AIRCRAFT"))
     }
 }

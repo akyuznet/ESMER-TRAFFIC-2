@@ -8,16 +8,15 @@ import com.rfsentinel.app.detect.Hit
 import com.rfsentinel.app.detect.Tier
 
 /**
- * The alerts RF Sentinel raised recently (devices, known cameras, cell warnings),
- * newest first, kept on the phone only. Android Auto lists them, and a device's
- * car screen falls back to its last alert once the device is out of range.
+ * The alerts RF Sentinel raised recently (known cameras, Waze reports, cell warnings),
+ * newest first, kept on the phone only. Android Auto lists them.
  */
 object AlertLog {
 
     data class Entry(
-        /** Device MAC, or "alpr:<osm id>" / "cell:<key>" for map alerts. */
+        /** What it is about: "alpr:<osm id>" / "cell:<key>" for map alerts. */
         val key: String,
-        /** The device's MAC when the alert is about a device. */
+        /** Set only by alerts logged by older versions (a device's MAC). */
         val mac: String?,
         val label: String,
         val category: String,
@@ -27,7 +26,7 @@ object AlertLog {
         val rssi: Int?,
         val time: Long,
         val following: Boolean = false,
-        /** Where it is (a camera, a drone) or where your phone was when it alerted. */
+        /** Where it is (a camera) or where your phone was when it alerted. */
         val lat: Double? = null,
         val lon: Double? = null
     ) {
@@ -76,9 +75,6 @@ object AlertLog {
 
     @Synchronized
     fun recent(context: Context?): List<Entry> = list(context).toList()
-
-    @Synchronized
-    fun latestFor(context: Context?, mac: String): Entry? = list(context).firstOrNull { it.mac.equals(mac, ignoreCase = true) }
 
     @Synchronized
     fun clear(context: Context) {

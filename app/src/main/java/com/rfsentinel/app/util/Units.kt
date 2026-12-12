@@ -7,8 +7,8 @@ import kotlin.math.roundToInt
 
 /**
  * The app's units (Settings > General > Units): metric, imperial, or Automatic - imperial where the phone's region
- * drives in miles. Everything that shows a distance, a length or a speed asks here: device estimates, navigation, the
- * map scale, cameras, Waze reports, aircraft, drones and the car screens. Posted speed limits are not converted: they
+ * drives in miles. Everything that shows a distance, a length or a speed asks here: navigation, the
+ * map scale, cameras, Waze reports, aircraft and the car screens. Posted speed limits are not converted: they
  * are shown as signed.
  */
 object Units {

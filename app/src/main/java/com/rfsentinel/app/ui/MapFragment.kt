@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.location.Location
 import android.location.LocationManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.view.LayoutInflater
@@ -26,16 +25,12 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rfsentinel.app.data.AppDatabase
-import com.rfsentinel.app.data.TripDeviceEntity
 import com.rfsentinel.app.data.TripEntity
 import com.rfsentinel.app.databinding.ActivityMapBinding
-import com.rfsentinel.app.detect.DeviceIntel
 import com.rfsentinel.app.nav.NavCamera
 import com.rfsentinel.app.nav.NavSearchActivity
 import com.rfsentinel.app.nav.Navigator
 import com.rfsentinel.app.nav.Place
-import com.rfsentinel.app.detect.Category
-import com.rfsentinel.app.detect.Tier
 import com.rfsentinel.app.service.DeviceRegistry
 import com.rfsentinel.app.service.ScanForegroundService
 import com.rfsentinel.app.service.TripRecorder
@@ -52,16 +47,14 @@ import java.util.Locale
 
 /**
  * The map of a scan, on the chosen [MapEngine] - OpenFreeMap or Mapbox ([RfMap] draws it). Live mode
- * shows your position, the trace being recorded and everything detected around you; trip mode
- * shows a saved trace. Devices are drawn where YOUR phone was when their signal was strongest -
- * an approximation - unless pinpointed.
+ * shows your position, the trace being recorded and the cameras, Waze reports and aircraft around
+ * you; trip mode shows a saved trace.
  *
  * The map button turns it: north up -> heading up -> 3D driving view (a real 3D camera that
  * follows your heading, your arrow low on the screen, closer in town and further ahead at speed).
  *
  * Shown full screen by [MapActivity] (a saved trace, a place to look at, a notification) and
- * embedded in the main screen's Map view, where the main screen's filter chips drive it and
- * its menu items are in the main screen's menu.
+ * embedded in the main screen, where its menu items are in the main screen's menu.
  *
  * Network use: the map (OpenFreeMap, or Mapbox when chosen in Settings), cached by the map engine.
  */
@@ -107,7 +100,7 @@ class MapFragment : Fragment() {
         const val EXTRA_NAV_ADDRESS = "nav_address"
         const val EXTRA_NAV_LAT = "nav_lat"
         const val EXTRA_NAV_LON = "nav_lon"
-        /** Inside the main screen (its chips drive the filter; the menu is a button on the map). */
+        /** Inside the main screen (no filter chips; the menu is a button on the map). */
         const val ARG_EMBEDDED = "embedded"
         /**
          * The last real heading, shared by every map (like [MapGps]): a map opened while stopped or crawling
@@ -176,9 +169,9 @@ class MapFragment : Fragment() {
     private val alive get() = _binding != null && isAdded && activity != null
     private var tripId: Long? = null
     private var trip: TripEntity? = null
-    /** Which devices the map shows (live: every filter; a saved trace: those that work on saved devices). */
-    private var filter = DeviceFilter.ALL
-    private val filterChips = HashMap<DeviceFilter, com.google.android.material.chip.Chip>()
+    /** What the live map shows (the full screen map's chips). */
+    private var filter = MapFilter.ALL
+    private val filterChips = HashMap<MapFilter, com.google.android.material.chip.Chip>()
     private var centeredOnce = false
     /** The trace whose recording banner was hidden with its X. */
     private var recBannerHiddenFor: Long? = null
@@ -201,7 +194,6 @@ class MapFragment : Fragment() {
     private var navArgsHandled = false
     private var alertCards: AlertCardController? = null
     private var stopAlertCards: (() -> Unit)? = null
-    private var stopLiveRead: (() -> Unit)? = null
     private var rf: RfMap? = null
     private val map: MapEngine? get() = rf?.map
     private var lastFix: Location? = null
@@ -324,11 +316,6 @@ class MapFragment : Fragment() {
                 // One that came in just before this screen opened (tapping its notification, say) is still shown.
                 AlertCards.latest?.takeIf { System.currentTimeMillis() - it.atMs < 6_000L }?.let { cards.show(it) }
             }
-            // Locate or pinpointing: the followed device's live signal, on the full screen map only (not the split-view pane).
-            if (!embedded) {
-                val live = LiveReadCard(binding.liveRead)
-                stopLiveRead = LiveRead.addListener { live.show(it) }
-            }
         } else {
             binding.searchButton.visibility = View.GONE
         }
@@ -368,20 +355,11 @@ class MapFragment : Fragment() {
         }
     }
 
-    /** The main screen's filter chip, for the embedded map. */
-    fun setFilter(f: DeviceFilter) {
-        if (f == filter || _binding == null) { filter = f; rf?.filter = f; return }
-        filter = f
-        rf?.filter = f
-        if (tripId != null) loadTrip() else renderLive()
-        rf?.maybeRedrawStatic(force = true)
-    }
-
     // ---- The map -----------------------------------------------------------------------------------
 
     /** The map engine chosen in Settings > Map; [restore] is where the one it replaces was looking. */
     private fun createEngine(state: Bundle?, restore: MapEngine.Camera?) {
-        // The map's start-up is marked on disk until it has drawn: if the app dies in it, the next launch leaves the map off.
+        // The map's start-up is marked on disk until it has drawn: if the app dies in it, the next launch tries OpenGL (MapSafety).
         safetyArmed = true
         MapSafety.arm(act, MapEngine.chosen(act))
         try {
@@ -400,12 +378,11 @@ class MapFragment : Fragment() {
             e.whenReady { if (alive && engine === e) onMapReady(e, restore) }
         } catch (t: Throwable) {
             // A native library that will not load, a graphics context that cannot be made: an error that can be caught
-            // is told, not crashed on (and the saved view stops asking for the map).
+            // is told, not crashed on.
             android.util.Log.w("MapFragment", "the map could not start", t)
             engine = null
             safetyArmed = false
             MapSafety.disarm(act)
-            if (embedded) Prefs.viewPanes(act).let { if ("map" in it) Prefs.setViewPanes(act, it - "map") }
             binding.statusText.text = "The map can't start on this phone (${t.javaClass.simpleName}). Everything else works."
             binding.statusText.visibility = View.VISIBLE
         }
@@ -1356,7 +1333,7 @@ class MapFragment : Fragment() {
         if (tripId == null) { ripples.removeCallbacks(rippleFrame); ripples.post(rippleFrame) }
         com.rfsentinel.app.limits.SchoolZones.start(act) // drawn once loaded (the next redraw)
         com.rfsentinel.app.alpr.CameraUpdate.start(act) // the built-in camera list's monthly refresh
-        // Precise GPS while the map is on screen, so devices land where they were heard.
+        // Precise GPS while the map is on screen.
         if (tripId == null) ScanForegroundService.mapShown(act)
         com.rfsentinel.app.alpr.CctvStore.onChanged = { activity?.runOnUiThread { if (alive) rf?.safe("static") { rf?.maybeRedrawStatic(force = true); renderLive() } } }
         // Back from Settings > Map: show what's switched on now (and nothing that was switched off).
@@ -1400,7 +1377,6 @@ class MapFragment : Fragment() {
     override fun onDestroyView() {
         if (safetyArmed) { safetyArmed = false; MapSafety.disarm(act) } // leaving normally is not a crash
         stopAlertCards?.invoke(); stopAlertCards = null
-        stopLiveRead?.invoke(); stopLiveRead = null
         alertCards?.hide(); alertCards = null
         nav?.destroy(); nav = null
         stopObservingBulk?.invoke()
@@ -1415,15 +1391,15 @@ class MapFragment : Fragment() {
 
     // ---- Filter chips ---------------------------------------------------------------------------------
 
+    /** The full screen live map's chips (none embedded or on a saved trace). */
     private fun setupFilterChips() {
-        if (embedded) {
+        if (embedded || tripId != null) {
             binding.mapFilterScroll.visibility = View.GONE
-            filter = DeviceFilter.ALL
+            filter = MapFilter.ALL
             return
         }
-        // The main screen's order; the choice is shared with it (a trace starts on it, then keeps its own).
-        val options = if (tripId == null) DeviceFilter.MAIN_ORDER.filter { it != DeviceFilter.RADIO && it != DeviceFilter.TALKGROUPS } else DeviceFilter.SAVED_ORDER
-        filter = DeviceFilter.parse(Prefs.mapFilter(act)).takeIf { it in options } ?: DeviceFilter.ALL
+        val options = MapFilter.CHIPS
+        filter = MapFilter.parse(Prefs.mapFilter(act)).takeIf { it in options } ?: MapFilter.ALL
         val group = binding.mapFilterChips
         for (f in options) {
             val chip = FitChip(act).apply {
@@ -1441,10 +1417,10 @@ class MapFragment : Fragment() {
             val picked = filterChips.entries.firstOrNull { it.value.id == ids.firstOrNull() }?.key ?: return@setOnCheckedStateChangeListener
             filter = picked
             rf?.filter = picked
-            if (tripId == null) Prefs.setMapFilter(act, picked.name)
-            if (tripId != null) loadTrip() else renderLive()
+            Prefs.setMapFilter(act, picked.name)
+            renderLive()
             rf?.safe("static") { rf?.maybeRedrawStatic(force = true) }
-            if (picked == DeviceFilter.AIRCRAFT && tripId == null) frameAircraft()
+            if (picked == MapFilter.AIRCRAFT) frameAircraft()
         }
     }
 
@@ -1464,21 +1440,18 @@ class MapFragment : Fragment() {
         }
     }
 
-    /** Chip labels with how many devices each filter would show ("Trackers 2"). */
-    private fun updateFilterCounts(devices: List<DeviceRegistry.Snapshot>) {
-        val placed = devices.filter { it.place != null }
+    /** Chip labels with how many each filter would show ("Waze 2"). */
+    private fun updateFilterCounts() {
         for ((f, chip) in filterChips) {
             val n = when (f) {
-                // What All draws (RfMap.drawLive): the placed devices, Waze, every aircraft, and the towers when they're on.
-                DeviceFilter.ALL -> placed.size + com.rfsentinel.app.online.WazePolice.latest.size +
+                // What All draws (RfMap.drawLive): Waze, every aircraft, and the towers when they're on.
+                MapFilter.ALL -> com.rfsentinel.app.online.WazePolice.latest.size +
                     com.rfsentinel.app.online.PoliceAircraft.all().size + if (Prefs.showCellTowers(act)) rf?.towerCount ?: 0 else 0
-                DeviceFilter.CELLS -> rf?.towerCount ?: 0
-                DeviceFilter.WAZE -> com.rfsentinel.app.online.WazePolice.latest.size
-                DeviceFilter.AIRCRAFT -> com.rfsentinel.app.online.PoliceAircraft.all().size
-                DeviceFilter.RADIO, DeviceFilter.TALKGROUPS -> 0
-                else -> placed.count { f.matches(it) }
+                MapFilter.CELLS -> rf?.towerCount ?: 0
+                MapFilter.WAZE -> com.rfsentinel.app.online.WazePolice.latest.size
+                MapFilter.AIRCRAFT -> com.rfsentinel.app.online.PoliceAircraft.all().size
             }
-            chip.text = if (f == DeviceFilter.ALL || n > 0) "${f.label} $n" else f.label
+            chip.text = if (f == MapFilter.ALL || n > 0) "${f.label} $n" else f.label
         }
     }
 
@@ -1505,13 +1478,9 @@ class MapFragment : Fragment() {
             binding.recordFab.contentDescription = if (recording) "Stop recording" else "Record trace"
         }
 
-        // Includes devices from a scan that just stopped: the registry drops them after 3 minutes.
-        val devices = DeviceRegistry.snapshot()
-        var drawn = emptyList<MapPin>()
-        rf?.let { r -> r.safe("live") { drawn = r.drawLive(devices) } }
-        updateFilterCounts(devices)
+        rf?.let { r -> r.safe("live") { r.drawLive() } }
+        updateFilterCounts()
 
-        val positioned = devices.count { it.place != null }
         // Hidden with its X: stays hidden for this trace, comes back with the next one.
         val showRec = recording && TripRecorder.activeTripId != recBannerHiddenFor
         val download = when {
@@ -1527,21 +1496,15 @@ class MapFragment : Fragment() {
             Navigator.active && !showRec -> null // the guidance banner is the status
             // In the small pane the place card needs the room: the scan status is on the main screen above it anyway.
             embedded && nav?.cardShown == true && !showRec -> null
-            !ScanForegroundService.isRunning -> if (!Prefs.BLUETOOTH && !Prefs.WIFI) "Not running - tap Start for camera and speed warnings"
-                else "Not scanning - start scanning, then Record trace to save your route"
+            !ScanForegroundService.isRunning -> "Not running - tap Start for camera and speed warnings"
             showRec -> {
                 val mins = (System.currentTimeMillis() - TripRecorder.startedAt) / 60000
                 String.format(
-                    Locale.US, "● Recording %d:%02d · %s · %s (%d flagged)",
-                    mins / 60, mins % 60, com.rfsentinel.app.util.Units.trip(TripRecorder.distanceM), devicesLabel(TripRecorder.deviceCount()), TripRecorder.flaggedCount()
+                    Locale.US, "● Recording %d:%02d · %s",
+                    mins / 60, mins % 60, com.rfsentinel.app.util.Units.trip(TripRecorder.distanceM)
                 )
             }
-            // ESMER-TRAFFIC2 places no devices: no scanning line on the map.
-            !Prefs.BLUETOOTH && !Prefs.WIFI -> null
-            positioned == 0 -> "Scanning · waiting for GPS to place devices"
-            // On the main screen the device count is already in the status line above the map.
-            embedded -> null
-            else -> "Scanning · ${drawn.size} on map" + if (filter != DeviceFilter.ALL) " (${filter.label} only)" else ""
+            else -> null
         }
         // The small pane has no height to spare (scale, credit, speed and buttons share it): one short line each.
         val offlineGps = if (ScanForegroundService.isRunning) GpsDot.offlineLine(act) else null
@@ -1582,8 +1545,8 @@ class MapFragment : Fragment() {
                 if (saved != null) {
                     MaterialAlertDialogBuilder(act)
                         .setTitle("Trace saved")
-                        .setMessage(String.format(Locale.US, "%s\n%s · %s (%d flagged)",
-                            saved.name, com.rfsentinel.app.util.Units.trip(saved.distanceM), devicesLabel(saved.deviceCount), saved.flaggedCount))
+                        .setMessage(String.format(Locale.US, "%s\n%s",
+                            saved.name, com.rfsentinel.app.util.Units.trip(saved.distanceM)))
                         .setPositiveButton("View") { _, _ -> openTrip(saved.id) }
                         .setNeutralButton("Export") { _, _ -> Exporter.showTripExport(act, saved.id) }
                         .setNegativeButton("Close", null)
@@ -1596,7 +1559,7 @@ class MapFragment : Fragment() {
             return
         }
         if (Permissions.missingRequired(act).isNotEmpty()) {
-            Toast.makeText(act, "Grant location and nearby-devices first (Start scanning on the main screen)", Toast.LENGTH_LONG).show()
+            Toast.makeText(act, "Grant location first (Start scanning on the main screen)", Toast.LENGTH_LONG).show()
             return
         }
         viewLifecycleOwner.lifecycleScope.launch {
@@ -1632,33 +1595,16 @@ class MapFragment : Fragment() {
             val dao = AppDatabase.getInstance(act).tripDao()
             val t = dao.get(id) ?: run { act.finish(); return@launch }
             trip = t
-            val points = dao.points(id).map { it.lat to it.lon }
-            val devices = dao.devices(id)
-            val pings = com.rfsentinel.app.data.TripDao.mapPings(dao, id)
+            val all = dao.points(id).map { it.lat to it.lon }
             if (!alive) return@launch
             val r = rf
-            r?.safe("trip") {
-                r.drawTrace(points, RfMap.PAST_TRACE_COLOR)
-                r.drawPins(devices.filter { it.lat != null && filter.matches(it) }.map { it.toPin() })
-                r.drawPings(pings)
-            }
-            val placed = devices.filter { it.lat != null }
-            for ((f, chip) in filterChips) {
-                val n = placed.count { f.matches(it) }
-                chip.text = if (f == DeviceFilter.ALL || n > 0) "${f.label} $n" else f.label
-            }
+            r?.safe("trip") { r.drawTrace(all, RfMap.PAST_TRACE_COLOR) }
             val mins = ((t.endTime ?: System.currentTimeMillis()) - t.startTime) / 60000
-            // A snapshot has no route: where its devices were, and how many.
-            binding.statusText.text = if (t.snapshot) String.format(
-                Locale.US, "%s\n%s · %s (%d flagged) · %d on the map",
-                t.name, dateFmt.format(Date(t.startTime)), devicesLabel(t.deviceCount), t.flaggedCount, devices.count { it.lat != null }
-            ) else String.format(
-                Locale.US, "%s\n%s · %d:%02d · %s · %s (%d flagged)",
-                t.name, dateFmt.format(Date(t.startTime)), mins / 60, mins % 60, com.rfsentinel.app.util.Units.trip(t.distanceM),
-                devicesLabel(t.deviceCount), t.flaggedCount
+            binding.statusText.text = String.format(
+                Locale.US, "%s\n%s · %d:%02d · %s",
+                t.name, dateFmt.format(Date(t.startTime)), mins / 60, mins % 60, com.rfsentinel.app.util.Units.trip(t.distanceM)
             )
             binding.statusText.background.mutate().setTint(0xCC1F5FBF.toInt())
-            val all = points + devices.filter { it.lat != null }.map { it.lat!! to it.lon!! }
             val m = map
             if (all.isNotEmpty() && m != null && !centeredOnce) {
                 centeredOnce = true
@@ -1671,24 +1617,6 @@ class MapFragment : Fragment() {
                 }
             }
         }
-    }
-
-    private fun TripDeviceEntity.toPin(): MapPin {
-        val cat = Category.parse(category)
-        return MapPin(
-            mac, lat!!, lon!!, DeviceIntel.savedLabel(label, deviceType, vendor, mac), flagged,
-            DeviceColors.forMatch(act, if (flagged) cat else null, confidence),
-            buildString {
-                append(mac)
-                vendor?.let { append("\n").append(it) }
-                DeviceIntel.savedType(deviceType, vendor, mac)?.takeIf { it != deviceType }?.let { append("\n").append(it) }
-                if (cat != null) append("\n${cat.title} · ${Tier.of(confidence).label} $confidence%")
-                evidence?.let { append("\n").append(it) }
-                probedList.takeIf { it.isNotEmpty() }?.let { append("\nAsked for networks: ").append(it.joinToString(", ")) }
-                append("\nStrongest signal here: $bestRssi dBm")
-                append("\nHeard ${dateFmt.format(Date(firstSeen))}")
-            }
-        )
     }
 
     // ---- DeFlock downloads ----------------------------------------------------------------
@@ -1790,7 +1718,7 @@ class MapFragment : Fragment() {
     private fun confirmDelete(id: Long) {
         MaterialAlertDialogBuilder(act)
             .setTitle("Delete this trace?")
-            .setMessage("The route and its device list are deleted from this phone.")
+            .setMessage("The route is deleted from this phone.")
             .setPositiveButton("Delete") { _, _ ->
                 viewLifecycleOwner.lifecycleScope.launch {
                     AppDatabase.getInstance(act).tripDao().delete(id)
@@ -1802,6 +1730,3 @@ class MapFragment : Fragment() {
             .show()
     }
 }
-
-/** "1 device" / "3 devices". */
-internal fun devicesLabel(n: Int) = if (n == 1) "1 device" else "$n devices"

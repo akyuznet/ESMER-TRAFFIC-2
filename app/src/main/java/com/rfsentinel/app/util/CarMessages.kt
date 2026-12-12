@@ -31,29 +31,23 @@ object CarMessages {
 
     private val unread = ArrayDeque<Message>()
 
-    /** The device behind the latest alert, for a spoken "ignore" reply. */
-    @Volatile var lastMac: String? = null
-        private set
-
     /** What a spoken reply asks for. */
-    enum class Command { MUTE, IGNORE, NONE }
+    enum class Command { MUTE, NONE }
 
     internal fun command(reply: String?): Command {
         val words = reply.orEmpty().lowercase().split(Regex("[^a-z]+")).toSet()
         return when {
             words.any { it in setOf("don", "dont", "not", "never") } -> Command.NONE // the split leaves "don" of a contraction
             words.any { it in setOf("mute", "silence", "quiet", "snooze", "stop", "shut") } -> Command.MUTE
-            "ignore" in words -> Command.IGNORE
             else -> Command.NONE
         }
     }
 
     /** Adds an alert to the conversation and shows it on the car screen. */
     @Synchronized
-    fun post(context: Context, text: String, mac: String? = null, now: Long = System.currentTimeMillis()) {
+    fun post(context: Context, text: String, now: Long = System.currentTimeMillis()) {
         unread.addLast(Message(text, now))
         while (unread.size > MAX_MESSAGES) unread.removeFirst()
-        if (mac != null) lastMac = mac
         show(context.applicationContext)
     }
 
@@ -61,7 +55,6 @@ object CarMessages {
     @Synchronized
     fun clear(context: Context) {
         unread.clear()
-        lastMac = null
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     }
 
@@ -90,7 +83,7 @@ object CarMessages {
         )
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
             .setShowsUserInterface(false)
-            .addRemoteInput(RemoteInput.Builder(CarMessageReceiver.KEY_REPLY).setLabel("Say mute or ignore").build())
+            .addRemoteInput(RemoteInput.Builder(CarMessageReceiver.KEY_REPLY).setLabel("Say mute").build())
             .build()
         val markRead = NotificationCompat.Action.Builder(
             R.drawable.ic_tile_scan, "Mark as read",

@@ -24,13 +24,9 @@ import com.rfsentinel.app.alpr.AlprStore
 import com.rfsentinel.app.alpr.IgnoredCameras
 import com.rfsentinel.app.data.AlertLog
 import com.rfsentinel.app.detect.Tier
-import com.rfsentinel.app.esp.EspBoards
-import com.rfsentinel.app.esp.OuiSpyBle
 import com.rfsentinel.app.receiver.AlertActionReceiver
-import com.rfsentinel.app.sdr.SdrRadio
 import com.rfsentinel.app.service.DeviceRegistry
 import com.rfsentinel.app.service.ScanForegroundService
-import com.rfsentinel.app.usb.UsbWifi
 import com.rfsentinel.app.util.Permissions
 import com.rfsentinel.app.util.Prefs
 
@@ -127,18 +123,13 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
         if (!ScanForegroundService.isRunning) {
             return listOf(playable(ACTION_SCAN, "Not scanning", "Tap to start scanning", dot(CarUi.WEAK_COLOR)))
         }
-        val flagged = CarUi.sorted(DeviceRegistry.snapshot()).filter { CarUi.isFlagged(it) }.take(MAX_ITEMS)
         val planes = policeAircraft()
-        if (flagged.isEmpty() && planes.isEmpty()) {
-            return listOf(playable(INFO_CLEAR, "All clear", "No flagged equipment nearby", dot(CarUi.CLEAR_COLOR)))
+        if (planes.isEmpty()) {
+            return listOf(playable(INFO_CLEAR, "All clear", "No police aircraft overhead", dot(CarUi.CLEAR_COLOR)))
         }
-        // Police aircraft first (heard by the RTL-SDR or from the online feeds), then flagged devices.
+        // Police aircraft, heard by the RTL-SDR or from the online feeds.
         return planes.map { (seen, line) ->
             playable(AIRCRAFT + seen.plane.hex, seen.hit!!.label, line, dot(AIRCRAFT_COLOR))
-        } + flagged.take(MAX_ITEMS - planes.size).map { s ->
-            playable(DEVICE + s.mac, CarUi.title(s),
-                CarUi.tagLine(s) + " · " + com.rfsentinel.app.detect.DeviceIntel.formatDistance(s.distanceM),
-                dot(CarUi.colorFor(s)))
         }
     }
 
@@ -197,11 +188,10 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
 
     private fun status(): List<MediaItem> {
         val running = ScanForegroundService.isRunning
-        val devices = if (running) DeviceRegistry.snapshot() else emptyList()
         val silenced = CarUi.silencedText(this)
         return listOfNotNull(
             playable(ACTION_SCAN, if (running) "Stop scanning" else "Start scanning",
-                if (running) "Scanning · ${devices.size} nearby · ${devices.count { com.rfsentinel.app.ui.LiveWindow.alerting(it) }} flagged" else "Not scanning",
+                if (running) "Watching for cameras and speed limits" else "Not scanning",
                 dot(if (running) CarUi.CLEAR_COLOR else CarUi.WEAK_COLOR)),
             playable(ACTION_MUTE, if (silenced.isEmpty()) "Mute detection alerts for ${Prefs.snoozeMinutes(this)} minutes" else "Turn detection alerts back on",
                 silenced.ifEmpty { "Detection alert sound and voice are on (directions are separate)" }, dot(if (silenced.isEmpty()) CarUi.CLEAR_COLOR else CarUi.WEAK_COLOR)),
@@ -209,20 +199,9 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             if (com.rfsentinel.app.nav.Navigator.active) playable(ACTION_NAV_MUTE, if (Prefs.navVoice(this)) "Mute spoken directions" else "Turn spoken directions back on",
                 if (Prefs.navVoice(this)) "Detection alerts keep sounding" else "Directions are muted; detection alerts still sound",
                 dot(if (Prefs.navVoice(this)) CarUi.CLEAR_COLOR else CarUi.WEAK_COLOR)) else null,
-            CellsScreen.summary()?.takeIf { Prefs.CELL_NETWORK }?.let { playable(INFO_CELLS, "Cell towers", it, dot(0xFF7B1FA2.toInt())) },
-            if (Prefs.EXTERNAL_HARDWARE) playable(INFO_HARDWARE, "Hardware", hardwareSummary(), dot(0xFF0B5C63.toInt())) else null
+            CellsScreen.summary()?.takeIf { Prefs.CELL_NETWORK }?.let { playable(INFO_CELLS, "Cell towers", it, dot(0xFF7B1FA2.toInt())) }
         )
     }
-
-    private fun hardwareSummary(): String = listOfNotNull(
-        EspBoards.status.takeIf { it.isNotBlank() },
-        UsbWifi.status.takeIf { it.isNotBlank() },
-        com.rfsentinel.app.usb.UsbBluetooth.status.takeIf { it.isNotBlank() },
-        SdrRadio.status.takeIf { it.isNotBlank() },
-        OuiSpyBle.status.takeIf { it.isNotBlank() },
-        com.rfsentinel.app.link.PhoneLink.status.takeIf { it.isNotBlank() },
-        com.rfsentinel.app.link.MeshNode.status.takeIf { it.isNotBlank() }
-    ).joinToString(" · ").ifEmpty { "Phone radios only" }
 
     // ---- now playing -------------------------------------------------------------------
 
@@ -253,23 +232,11 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             refresh()
         }
 
-        override fun onSkipToNext() = step(1)
-        override fun onSkipToPrevious() = step(-1)
     }
 
     private fun select(id: String) {
         selected = id
         selectedAt = System.currentTimeMillis()
-    }
-
-    /** Next / previous flagged device on the card. */
-    private fun step(by: Int) {
-        val ids = CarUi.sorted(DeviceRegistry.snapshot()).filter { CarUi.isFlagged(it) }.map { DEVICE + it.mac }
-        if (ids.isEmpty()) return
-        // Nothing picked yet: next starts at the top, previous at the bottom.
-        val from = ids.indexOf(selected).takeIf { it >= 0 } ?: if (by > 0) -1 else 0
-        select(ids[(from + by).mod(ids.size)])
-        refresh()
     }
 
     private fun toggleScan() {
@@ -279,13 +246,12 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             return
         }
         if (Permissions.missingRequired(this).isNotEmpty()) {
-            message("Open ESMER TRAFFIC on the phone", "Location and Nearby devices are needed to scan")
+            message("Open ESMER TRAFFIC on the phone", "Location is needed to scan")
             return
         }
         try {
             ScanForegroundService.start(this)
-            message("Scanning started",
-                if (HomeScreen.phoneScreenOn(this)) null else "Phone screen off: Android limits Bluetooth scanning")
+            message("Scanning started")
         } catch (e: Exception) {
             message("Couldn't start scanning", "Open ESMER TRAFFIC on the phone")
         }
@@ -328,24 +294,16 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
     private fun headline(): Card {
         val running = ScanForegroundService.isRunning
         if (!running) return Card(HEADLINE, "Not scanning", "Tap Start scanning below", null, CarUi.WEAK_COLOR, "OFF", "ESMER TRAFFIC")
-        val devices = DeviceRegistry.snapshot()
         val ambient = com.rfsentinel.app.online.AmbientThreats.top(this)
-        val (color, text) = CarUi.threat(devices, Prefs.alertThreshold(this), ambient)
-        val lead = ambient?.takeIf { it.label == text }
-        val top = devices.filter { com.rfsentinel.app.ui.LiveWindow.alerting(it) }.maxByOrNull { it.best!!.confidence }
-        val line = listOf("${devices.size} nearby · ${devices.count { com.rfsentinel.app.ui.LiveWindow.alerting(it) }} flagged", CarUi.silencedText(this))
+        val (color, text) = CarUi.threat(Prefs.alertThreshold(this), ambient)
+        val line = listOf("Watching for cameras and speed limits", CarUi.silencedText(this))
             .filter { it.isNotEmpty() }.joinToString(" · ")
-        if (lead != null) return Card(HEADLINE, text, line, null, color, lead.category.shortTag, "${lead.score}%")
-        return Card(HEADLINE, text, line, top?.let { CarUi.signalLine(it) }, color,
-            top?.best?.category?.shortTag ?: "CLEAR", top?.best?.let { "${it.tier.label.substringBefore(" -")} ${it.confidence}%" })
+        if (ambient != null) return Card(HEADLINE, text, line, null, color, ambient.category.shortTag, "${ambient.score}%")
+        return Card(HEADLINE, text, line, null, color, "CLEAR", null)
     }
 
     private fun cardFor(id: String, now: Long): Card? = when {
         id == MESSAGE -> messageText?.let { (t, d) -> Card(id, t, d, null, 0xFF0B5C63.toInt(), "ESMER TRAFFIC", null) }
-        id.startsWith(DEVICE) -> DeviceRegistry.get(id.removePrefix(DEVICE))?.let { s ->
-            Card(id, CarUi.title(s), CarUi.tagLine(s), CarUi.signalLine(s, now), CarUi.colorFor(s),
-                s.best?.category?.shortTag ?: "DEVICE", com.rfsentinel.app.detect.DeviceIntel.formatDistance(s.distanceM))
-        }
         id.startsWith(CAMERA) -> AlprStore.cameras.firstOrNull { it.osmId == id.removePrefix(CAMERA) }?.let { cam ->
             val me = CarUi.currentLocation(this)
             val d = me?.let { DeviceRegistry.metersBetween(it.latitude, it.longitude, cam.lat, cam.lon) }
@@ -364,7 +322,6 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
         }
         id == INFO_CELLS -> Card(id, "Cell towers", CellsScreen.summary() ?: "No cell information", null,
             0xFF7B1FA2.toInt(), "CELL", null)
-        id == INFO_HARDWARE -> Card(id, "Hardware", hardwareSummary(), null, 0xFF0B5C63.toInt(), "HARDWARE", null)
         else -> null
     }
 
@@ -411,8 +368,7 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
             session.setPlaybackState(
                 PlaybackStateCompat.Builder()
                     // No play/pause: there's nothing to play, and the steering-wheel buttons stay with the music.
-                    .setActions(PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
-                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS)
+                    .setActions(PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID)
                     .setState(PlaybackStateCompat.STATE_PAUSED, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 0f)
                     .addCustomAction(PlaybackStateCompat.CustomAction.Builder(
                         ACTION_SCAN, if (running) "Stop scanning" else "Start scanning",
@@ -486,7 +442,6 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
         private const val TAB_STATUS = "status"
         private val TABS = listOf(TAB_THREATS, TAB_CAMERAS, TAB_ALERTS, TAB_STATUS)
 
-        private const val DEVICE = "dev:"
         private const val CAMERA = "cam:"
         private const val AIRCRAFT = "air:"
         private val AIRCRAFT_COLOR = com.rfsentinel.app.ui.MapIcons.POLICE_AIRCRAFT_COLOR
@@ -498,7 +453,6 @@ class RFSentinelMediaService : MediaBrowserServiceCompat() {
         private const val INFO_NO_CAMERAS = "info:nocams"
         private const val INFO_NO_ALERTS = "info:noalerts"
         private const val INFO_CELLS = "info:cells"
-        private const val INFO_HARDWARE = "info:hw"
         private const val HEADLINE = "headline"
         private const val MESSAGE = "message"
 

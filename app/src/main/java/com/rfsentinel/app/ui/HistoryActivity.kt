@@ -7,12 +7,10 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rfsentinel.app.R
 import com.rfsentinel.app.data.AppDatabase
-import com.rfsentinel.app.data.DeviceNames
 import com.rfsentinel.app.databinding.ActivityHistoryBinding
 import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.history.History
 import com.rfsentinel.app.history.HistoryEvent
-import com.rfsentinel.app.service.DeviceRegistry
 import com.rfsentinel.app.util.Prefs
 import com.rfsentinel.app.util.applySystemBarInsets
 import kotlinx.coroutines.Dispatchers
@@ -23,12 +21,8 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * Where and when flagged equipment showed up: a heatmap (or points) of past
- * encounters on the map, plus hour-of-day and day-of-week patterns. Reads the
- * match log and recorded traces; everything stays on this phone.
- *
- * Opened for one device ([EXTRA_MAC], its page's Sightings map): every spot it was heard with a position (match
- * log, recorded traces, this session's scanning) as a dot, the ones of one encounter linked in time order.
+ * Where and when alerts happened: a heatmap (or points) of past encounters on the map, plus
+ * hour-of-day and day-of-week patterns. Reads the match log; everything stays on this phone.
  */
 class HistoryActivity : AppCompatActivity() {
 
@@ -36,9 +30,6 @@ class HistoryActivity : AppCompatActivity() {
     private var engine: MapEngine? = null
     private var map: MapEngine? = null
     private var events: List<HistoryEvent> = emptyList()
-    /** One device's map: the device, and every sighting of it with a position, oldest first. */
-    private var deviceMac: String? = null
-    private var trail: List<HistoryEvent> = emptyList()
     /** The encounters drawn as points, to find what a tap hit. */
     private var shown: List<HistoryEvent> = emptyList()
     private var fitted = false
@@ -52,13 +43,7 @@ class HistoryActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityHistoryBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        deviceMac = intent.getStringExtra(EXTRA_MAC)
-        title = if (deviceMac != null) "Sightings map" else "History map & timeline"
-        deviceMac?.let { mac ->
-            supportActionBar?.subtitle = DeviceNames.of(mac) ?: mac
-            // Its own spots, linked, rather than a heat cloud; over all the time there is.
-            if (savedInstanceState == null) { binding.rangeChips.check(R.id.rangeAll); binding.heatChip.isChecked = false }
-        }
+        title = "History map & timeline"
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         // Edge-to-edge: keep the filter row below the action bar and the panel above the nav bar.
         binding.root.applySystemBarInsets()
@@ -127,42 +112,12 @@ class HistoryActivity : AppCompatActivity() {
 
     private fun load() {
         val since = sinceMillis()
-        deviceMac?.let { loadDevice(it, since); return }
         lifecycleScope.launch {
             events = withContext(Dispatchers.IO) {
-                val db = AppDatabase.getInstance(this@HistoryActivity)
-                val logged = db.detectionDao().since(since).map {
+                History.encounters(AppDatabase.getInstance(this@HistoryActivity).detectionDao().since(since).map {
                     HistoryEvent(it.timestamp, it.latitude, it.longitude, it.category, it.label, it.mac)
-                }
-                val traced = db.tripDao().flaggedDevicesSince(since).map {
-                    HistoryEvent(it.firstSeen, it.lat, it.lon, it.category ?: "CUSTOM", it.label, it.mac)
-                }
-                History.encounters(logged + traced)
+                })
             }
-            loaded = true
-            render()
-        }
-    }
-
-    /** One device's sightings: logged matches, recorded traces and where this session heard it. */
-    private fun loadDevice(mac: String, since: Long) {
-        lifecycleScope.launch {
-            val all = withContext(Dispatchers.IO) {
-                val db = AppDatabase.getInstance(this@HistoryActivity)
-                val logged = db.detectionDao().forMacSince(mac, since)
-                val category = logged.firstOrNull()?.category
-                val label = logged.firstOrNull()?.label ?: DeviceRegistry.get(mac)?.let { it.best?.label ?: it.name } ?: mac
-                val traced = db.tripDao().sightingsOf(mac, since)
-                // This session: where your phone was each time it heard it (its newer address too, if it changed).
-                val live = listOf(mac, DeviceRegistry.currentAddress(mac)).distinct()
-                    .flatMap { DeviceRegistry.get(it)?.path.orEmpty() }
-                    .filter { it.time >= since }
-                    .map { HistoryEvent(it.time, it.lat, it.lon, category ?: "", label, mac) }
-                logged.map { HistoryEvent(it.timestamp, it.latitude, it.longitude, it.category, it.label, mac) } +
-                    traced.map { HistoryEvent(it.firstSeen, it.lat, it.lon, it.category ?: category ?: "", it.label, mac) } + live
-            }
-            trail = all.filter { it.positioned }.distinctBy { Triple(it.time / 1000, it.lat, it.lon) }.sortedBy { it.time }
-            events = History.encounters(all)
             loaded = true
             render()
         }
@@ -174,17 +129,12 @@ class HistoryActivity : AppCompatActivity() {
      */
     private fun addLayers(m: MapEngine) {
         m.addSource(HEAT)
-        m.addSource(TRAIL)
         m.addSource(POINTS)
         m.addLayer(JSONObject("""{"id":"$HEAT","type":"heatmap","source":"$HEAT","paint":{
             "heatmap-radius":38,"heatmap-weight":0.35,"heatmap-opacity":0.9,
             "heatmap-color":["interpolate",["linear"],["heatmap-density"],
                 0,"rgba(0,0,0,0)",0.1,"rgba(32,32,160,0.13)",0.3,"rgba(0,229,255,0.44)",
                 0.55,"rgba(0,208,96,0.56)",0.8,"rgba(255,224,0,0.69)",1,"rgba(255,32,32,0.88)"]}}"""))
-        // One device's sightings of one encounter, linked in time order (under the dots).
-        m.addLayer(JSONObject("""{"id":"$TRAIL","type":"line","source":"$TRAIL",
-            "layout":{"line-join":"round","line-cap":"round"},
-            "paint":{"line-color":["to-color",["get","color"]],"line-width":3,"line-opacity":0.75}}"""))
         // Mapbox's night look is lit: a dot that gives off no light of its own goes black on it, so there it glows.
         val glow = if (m.provider == MapEngine.Provider.MAPBOX) "\"circle-emissive-strength\":1," else ""
         m.addLayer(JSONObject("""{"id":"$POINTS","type":"circle","source":"$POINTS","paint":{
@@ -198,9 +148,7 @@ class HistoryActivity : AppCompatActivity() {
     }
 
     private fun render() {
-        val device = deviceMac != null
-        // On the map: the encounters, or every sighting of the one device.
-        val positioned = if (device) trail else events.filter { it.positioned }
+        val positioned = events.filter { it.positioned }
         val showHeat = binding.heatChip.isChecked
         val m = map
         fun color(e: HistoryEvent) = String.format("#%06X",
@@ -209,11 +157,7 @@ class HistoryActivity : AppCompatActivity() {
             runCatching {
                 mm.setData(HEAT, GeoJson.collection(
                     if (showHeat) positioned.map { GeoJson.feature(GeoJson.point(it.lat!!, it.lon!!)) } else emptyList()))
-                shown = if (showHeat) emptyList() else if (device) positioned.takeLast(3000) else positioned.take(3000)
-                mm.setData(TRAIL, GeoJson.collection(if (!device) emptyList() else
-                    History.runs(shown, ENCOUNTER_GAP_MS).filter { it.size >= 2 }.map { run ->
-                        GeoJson.feature(GeoJson.line(run.map { it.lat!! to it.lon!! }), "color" to color(run.first()))
-                    }))
+                shown = if (showHeat) emptyList() else positioned.take(3000)
                 // One dot a spot (about 11 m), faint for 1 sighting there and solid from 3; the newest one's colour.
                 mm.setData(POINTS, GeoJson.collection(MapGeo.bySpot(shown.withIndex().toList(), 1e4, { it.value.lat!! }, { it.value.lon!! }).map { g ->
                     val e = g.maxBy { it.value.time }.value
@@ -224,20 +168,14 @@ class HistoryActivity : AppCompatActivity() {
         }
 
         binding.summaryText.text = when {
-            device && events.isEmpty() -> "Not heard in this period"
-            device -> "${events.size} encounter${if (events.size == 1) "" else "s"} · ${positioned.size} spot${if (positioned.size == 1) "" else "s"} on the map"
-            events.isEmpty() -> "No flagged equipment logged in this period"
+            events.isEmpty() -> "No alerts logged in this period"
             else -> "${events.size} encounter${if (events.size == 1) "" else "s"} · " +
                 (History.busiest(events) ?: "")
         }
         binding.detailText.text = when {
-            device && positioned.isEmpty() -> "No position saved for it in this period. Spots come from this session's scanning, " +
-                "recorded traces and logged matches (Settings > Location & traces > Save GPS position with matches)."
-            device -> "Each dot is where your phone was when it heard it (not the device's own position). " +
-                "Dots of one encounter are linked in time order; tap one for its time."
-            events.isEmpty() -> "Scan with alerts on, or record traces, to build your history."
+            events.isEmpty() -> "Scan with alerts on to build your history."
             positioned.isEmpty() -> "Top: " + top() +
-                "\nNot on the map: turn on Settings > Location & traces > Save GPS position with matches, or record traces."
+                "\nNot on the map: turn on Settings > Location & traces > Save GPS position with matches."
             positioned.size < events.size -> "Top: " + top() + "\n${positioned.size} with a position shown on the map."
             else -> "Top: " + top()
         }
@@ -261,7 +199,7 @@ class HistoryActivity : AppCompatActivity() {
 
     private fun top(): String = History.topLabels(events).joinToString(", ") { "${it.first} (${it.second})" }
 
-    /** A tapped point: when it was, and the device. */
+    /** A tapped point: what it was and when. */
     private fun onTap(m: MapEngine, x: Float, y: Float) {
         val r = 18f * resources.displayMetrics.density
         m.query(android.graphics.RectF(x - r, y - r, x + r, y + r), listOf(POINTS to "i")) { found ->
@@ -270,18 +208,20 @@ class HistoryActivity : AppCompatActivity() {
                 ?.sortedByDescending { it.time }.orEmpty()
             if (here.size == 1) showEvent(here[0])
             else if (here.size > 1) MaterialAlertDialogBuilder(this)
-                .setTitle("${here.size} sightings here")
+                .setTitle("${here.size} alerts here")
                 .setItems(here.map { "${it.label} · ${dateFmt.format(Date(it.time))}" }.toTypedArray()) { _, i -> showEvent(here[i]) }
                 .setNegativeButton("Close", null)
                 .show()
         }
     }
 
+    /** A Waze report or police aircraft can be shown on the live map. */
     private fun showEvent(e: HistoryEvent) {
+        val online = e.mac.substringBefore(' ') in setOf("WAZE", "AIR")
         MaterialAlertDialogBuilder(this)
             .setTitle(e.label)
-            .setMessage("${dateFmt.format(Date(e.time))}\n${e.mac}")
-            .setPositiveButton("Details") { _, _ -> DeviceActions.openDetails(this, e.mac) }
+            .setMessage(dateFmt.format(Date(e.time)))
+            .apply { if (online) setPositiveButton("Show on map") { _, _ -> MapActivity.openLogged(this@HistoryActivity, e.mac, e.lat, e.lon) } }
             .setNegativeButton("Close", null)
             .show()
     }
@@ -299,13 +239,8 @@ class HistoryActivity : AppCompatActivity() {
     override fun onDestroy() { engine?.onDestroy(); engine = null; map = null; super.onDestroy() }
 
     companion object {
-        /** Show one device's sightings only. */
-        const val EXTRA_MAC = "mac"
         private const val HEAT = "history-heat"
-        private const val TRAIL = "history-trail"
         private const val POINTS = "history-points"
-        /** Sightings further apart than this are separate encounters (not linked), as in [History.encounters]. */
-        private const val ENCOUNTER_GAP_MS = 10 * 60_000L
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

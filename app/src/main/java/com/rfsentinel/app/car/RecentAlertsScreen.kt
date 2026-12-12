@@ -10,10 +10,9 @@ import com.rfsentinel.app.detect.Tier
 import com.rfsentinel.app.service.DeviceRegistry
 
 /**
- * The latest alerts, newest first - still listed after the device has left,
- * so a pop-up missed while driving can be looked at later. A device opens its
- * details (its last alert once out of range), a camera its place on the map,
- * a cell warning the cell towers.
+ * The latest alerts, newest first, so a pop-up missed while driving can be looked
+ * at later. A camera opens its place on the map, a cell warning the cell towers,
+ * anything else with a position that spot.
  */
 class RecentAlertsScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 5_000L) {
 
@@ -41,7 +40,6 @@ class RecentAlertsScreen(carContext: CarContext) : LiveScreen(carContext, period
 
     /** Where tapping an alert goes, or null when there is nothing more to show. */
     private fun target(e: AlertLog.Entry, color: CarColor): (() -> Unit)? {
-        e.mac?.let { mac -> return { screenManager.push(DeviceDetailScreen(carContext, mac)) } }
         if (e.key.startsWith("alpr:")) {
             val cam = AlprStore.cameras.firstOrNull { "alpr:" + it.osmId == e.key }
             if (cam != null) return { screenManager.push(PlaceFocusScreen.forCamera(carContext, cam)) }

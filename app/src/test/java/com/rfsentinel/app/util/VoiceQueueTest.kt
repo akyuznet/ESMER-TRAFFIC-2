@@ -77,13 +77,6 @@ class VoiceQueueTest {
     }
 
     @Test
-    fun networkNameWords() {
-        assertEquals(", network Fleet 12", Spoken.networkWords(" Fleet_12 ", "Vehicle router"))
-        assertEquals("", Spoken.networkWords("  ", "Vehicle router"))
-        assertEquals("", Spoken.networkWords("Fleet_12", "Watchlist: fleet_12")) // the label says it already
-    }
-
-    @Test
     fun pileUpBecomesOneSentence() {
         val q = VoiceQueue()
         q.add("Axon body camera nearby", VoiceQueue.STRONG, 0)

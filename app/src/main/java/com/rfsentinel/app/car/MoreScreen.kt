@@ -9,14 +9,13 @@ import com.rfsentinel.app.util.Prefs
 
 /**
  * Quick settings and status for the car: snooze alerts (the length set under Alerts), the
- * spoken-alert options, cell towers, the connected hardware and whether
- * AirTags count as trackers. Everything else stays in the phone's Settings.
+ * spoken-alert options and cell towers. Everything else stays in the phone's Settings.
  */
 class MoreScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 5_000L) {
 
     override fun contentKey(): Any = listOf(
         CarUi.silencedText(carContext), Prefs.carVoice(carContext), Prefs.shortVoice(carContext),
-        Prefs.excludeAirTags(carContext), CellsScreen.summary()
+        CellsScreen.summary()
     )
 
     override fun render(): Template {
@@ -24,7 +23,6 @@ class MoreScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 5_0
         val mins = Prefs.snoozeMinutes(carContext)
         val voice = Prefs.carVoice(carContext)
         val short = Prefs.shortVoice(carContext)
-        val noAirTags = Prefs.excludeAirTags(carContext)
         val rows = listOfNotNull(
             row(if (snoozed) "Resume alert sound" else "Snooze alerts $mins min",
                 if (snoozed) CarUi.silencedText(carContext) else "No alert sound or voice for $mins minutes",
@@ -38,10 +36,6 @@ class MoreScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 5_0
                 }
                 invalidate()
             },
-            row("Save a snapshot", "Keeps the device list as it is now, to look at later on the phone",
-                icon = R.drawable.ic_car_usb) {
-                com.rfsentinel.app.service.ScanForegroundService.snapshotNow(carContext) { toast(it) }
-            },
             row("Spoken alerts in car: ${if (voice) "On" else "Off"}",
                 if (voice) "Says what was detected - tap to turn off" else "Tone only - tap to hear what was detected",
                 icon = if (voice) R.drawable.ic_car_voice else R.drawable.ic_car_voice_off) {
@@ -49,22 +43,14 @@ class MoreScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 5_0
                 invalidate()
             },
             row("Short spoken alerts: ${if (short) "On" else "Off"}",
-                if (short) "\"Body cam\", \"Police car\", \"Speed camera, 50\"" else "Full labels, e.g. \"Axon body camera nearby\"",
+                if (short) "\"Speed camera, 50\"" else "Full labels, e.g. \"Speed camera ahead\"",
                 icon = R.drawable.ic_car_voice) {
                 Prefs.setShortVoice(carContext, !short)
                 com.rfsentinel.app.util.AlertPlayer.testVoice(carContext, !short)
                 invalidate()
             },
             if (!Prefs.CELL_NETWORK) null else row("Cell towers", CellsScreen.summary() ?: "Serving cell, neighbours and fake-cell checks",
-                icon = R.drawable.ic_car_tower, browsable = true) { screenManager.push(CellsScreen(carContext)) },
-            if (!Prefs.EXTERNAL_HARDWARE) null else row("Hardware", if (Prefs.WIFI) "ESP32, Marauder, OUI-SPY, USB WiFi adapter" else if (Prefs.BLUETOOTH) "ESP32, OUI-SPY, USB Bluetooth adapter" else "ESP32 boards on USB",
-                icon = R.drawable.ic_car_usb, browsable = true) { screenManager.push(HardwareScreen(carContext)) },
-            row("AirTags count as trackers: ${if (noAirTags) "No" else "Yes"}",
-                if (noAirTags) "Apple Find My tags are left out - tap to include" else "Tap to leave Apple Find My tags out",
-                icon = R.drawable.ic_car_drone) {
-                Prefs.setExcludeAirTags(carContext, !noAirTags)
-                invalidate()
-            }
+                icon = R.drawable.ic_car_tower, browsable = true) { screenManager.push(CellsScreen(carContext)) }
         )
         return listTemplate("More", rows.take(CarUi.listLimit(carContext)))
     }

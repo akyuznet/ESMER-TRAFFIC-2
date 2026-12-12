@@ -153,7 +153,7 @@ class ThemeHeaderView @JvmOverloads constructor(
         listOf(0.0f to 0f, 0.42f to -4f, 0.50f to 0f, 0.74f to 3f, 0.80f to 0f),
         listOf(
             "> ctOS 2.0 uplink... bypassed [OK]",
-            "> sniff --ble --wifi --passive",
+            "> watch --cameras --waze --passive",
             "> blume_profiler.exe: not on my watch",
             "> the system is a lie_",
             "> rx_only=true  tx=0  // listen, never touch",
@@ -196,7 +196,7 @@ class ThemeHeaderView @JvmOverloads constructor(
             "$ dark army: five/nine is coming",
             "$ allsafe ids: 0 alerts. lol.",
             "$ ecoin wallet: frozen",
-            "$ sniff --ble --wifi --passive",
+            "$ watch --cameras --waze --passive",
             "$ rx_only=true  tx=0  // never touch",
             "$ mr. robot is watching_",
             "$ the world is a hoax. stay awake.",

@@ -9,26 +9,14 @@ import androidx.core.content.ContextCompat
 object Permissions {
 
     /**
-     * Permissions scanning can't work without. On API 31+ FINE location must be
+     * Permissions the warnings can't work without: the GPS position. On API 31+ FINE location must be
      * requested together with COARSE or the system dialog ignores the request.
-     * Location is needed for WiFi scan results on every API level, and for BLE
-     * scanning on API <= 30.
      */
-    fun required(): List<String> = buildList {
-        add(Manifest.permission.ACCESS_FINE_LOCATION)
-        add(Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (Prefs.BLUETOOTH && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(Manifest.permission.BLUETOOTH_SCAN)
-    }
+    fun required(): List<String> = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
 
-    /**
-     * Nice to have: without notifications scanning still works, alerts just aren't shown;
-     * without nearby WiFi devices (Android 13+) drones' Remote ID over Wi-Fi Aware isn't heard.
-     */
+    /** Nice to have: without notifications the warnings still work, alerts just aren't shown. */
     fun optional(): List<String> = buildList {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            add(Manifest.permission.POST_NOTIFICATIONS)
-            if (Prefs.WIFI) add(Manifest.permission.NEARBY_WIFI_DEVICES)
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     fun missingRequired(context: Context): List<String> = required().filterNot { granted(context, it) }

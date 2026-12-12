@@ -2,13 +2,11 @@ package com.rfsentinel.app.data
 
 import android.content.Context
 import androidx.core.content.edit
-import com.rfsentinel.app.service.DeviceRegistry
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The ways an alert reaches you; each can be turned off per watchlist entry ([com.rfsentinel.app.oui.OuiEntry.alertsOff])
- * and per category ([com.rfsentinel.app.util.Prefs.categoryAlertsOff]).
+ * The ways an alert reaches you; each can be turned off per category ([com.rfsentinel.app.util.Prefs.categoryAlertsOff]).
  */
 enum class AlertKind(val label: String) {
     /** The radar-detector ticks while it's near. */
@@ -30,8 +28,8 @@ enum class AlertKind(val label: String) {
 }
 
 /**
- * Devices you acknowledged from the list: no alerts from them (sound, voice, vibration, banner, radar beep) for a
- * while, or until you unmute them. Still listed, coloured and logged.
+ * Alerts you muted (a Waze report, a radio frequency, an aircraft, or a notification's Mute button): no sound, voice,
+ * vibration, banner or beep from them for a while, or until you unmute them. Still logged.
  */
 object AlertMutes {
 
@@ -39,7 +37,6 @@ object AlertMutes {
     private const val KEY = "mutes"
     /** Muted until you unmute it. */
     const val FOREVER = Long.MAX_VALUE
-    const val TAP_MS = 30 * 60_000L
 
     private val until = ConcurrentHashMap<String, Long>()
     @Volatile private var loaded = false
@@ -64,11 +61,11 @@ object AlertMutes {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY, o.toString()) }
     }
 
-    /** When [mac]'s mute ends ([FOREVER] for never), or null when it isn't muted. Its earlier address counts too. */
+    /** When [mac]'s mute ends ([FOREVER] for never), or null when it isn't muted. */
     fun mutedUntil(context: Context, mac: String, now: Long = System.currentTimeMillis()): Long? {
         load(context)
         if (until.isEmpty()) return null
-        return listOfNotNull(mac, DeviceRegistry.linkedFrom(mac)).firstNotNullOfOrNull { m -> until[m]?.takeIf { it > now } }
+        return until[mac]?.takeIf { it > now }
     }
 
     fun isMuted(context: Context, mac: String, now: Long = System.currentTimeMillis()) = mutedUntil(context, mac, now) != null
@@ -82,7 +79,6 @@ object AlertMutes {
     fun unmute(context: Context, mac: String) {
         load(context)
         until.remove(mac)
-        DeviceRegistry.linkedFrom(mac)?.let { until.remove(it) }
         save(context)
     }
 

@@ -9,53 +9,42 @@ import androidx.car.app.model.Template
 import com.rfsentinel.app.R
 import com.rfsentinel.app.alpr.KnownCamera
 import com.rfsentinel.app.data.AlertLog
-import com.rfsentinel.app.service.DeviceRegistry
 import com.rfsentinel.app.service.ScanForegroundService
-import com.rfsentinel.app.ui.DeviceFilter
 import com.rfsentinel.app.util.Permissions
 import com.rfsentinel.app.util.Prefs
 
 /**
- * Android Auto home. Rows in order of importance, because a car shows only a
- * few while driving (usually 6): the threat headline (opens the flagged list),
- * the next known camera on your way, recent alerts, the map, every device
- * nearby (with the phone's filters) and More (snooze, voice, cell towers,
- * hardware). Start / Stop and the mute button sit in the header.
+ * Android Auto home, under the map Android Auto opens on (Back from it). Rows in order of importance, because a car shows only a
+ * few while driving (usually 6): the headline, the next known camera on your way,
+ * recent alerts, the map and More (snooze, voice, cell towers). Start / Stop and
+ * the mute button sit in the header.
  */
 class HomeScreen(carContext: CarContext) : LiveScreen(carContext) {
 
     private class Model(
         val running: Boolean,
-        val devices: Int,
-        val flagged: Int,
         val headline: Pair<Int, String>?,
         val camera: Pair<KnownCamera, Double>?,
         val alerts: Int,
         val newestAlert: AlertLog.Entry?,
         val silenced: String,
         val liveMap: Boolean,
-        val cellSummary: String?,
-        /** Scanning with the phone screen off: Android limits Bluetooth scanning then. */
-        val screenOff: Boolean
+        val cellSummary: String?
     )
 
     private fun model(): Model {
         val running = ScanForegroundService.isRunning
-        val devices = if (running) DeviceRegistry.snapshot() else emptyList()
         val alerts = AlertLog.recent(carContext)
         return Model(
             running = running,
-            devices = devices.size,
-            flagged = devices.count { com.rfsentinel.app.ui.LiveWindow.alerting(it) },
-            headline = if (running) CarUi.threat(devices, Prefs.alertThreshold(carContext),
+            headline = if (running) CarUi.threat(Prefs.alertThreshold(carContext),
                 com.rfsentinel.app.online.AmbientThreats.top(carContext)) else null,
             camera = CarUi.nextCamera(carContext),
             alerts = alerts.size,
             newestAlert = alerts.firstOrNull(),
             silenced = CarUi.silencedText(carContext),
             liveMap = liveMapAvailable(carContext),
-            cellSummary = if (running) CellsScreen.summary() else null,
-            screenOff = running && !phoneScreenOn(carContext)
+            cellSummary = if (running) CellsScreen.summary() else null
         )
     }
 
@@ -63,9 +52,9 @@ class HomeScreen(carContext: CarContext) : LiveScreen(carContext) {
         val m = model()
         val now = System.currentTimeMillis()
         return listOf(
-            m.running, m.devices, m.flagged, m.headline, m.camera?.first?.osmId, m.camera?.second?.let { (it / 50).toInt() },
+            m.running, m.headline, m.camera?.first?.osmId, m.camera?.second?.let { (it / 50).toInt() },
             m.alerts, m.newestAlert?.time, m.newestAlert?.let { CarUi.ageText(now - it.time) }, m.silenced, m.liveMap,
-            m.cellSummary, Prefs.alertsMuted(carContext), m.screenOff
+            m.cellSummary, Prefs.alertsMuted(carContext)
         )
     }
 
@@ -75,13 +64,10 @@ class HomeScreen(carContext: CarContext) : LiveScreen(carContext) {
         val rows = ArrayList<Row>()
         rows += if (m.running) {
             val (color, text) = m.headline!!
-            row(text, listOf("Scanning · ${m.devices} nearby · ${m.flagged} flagged", m.silenced,
-                if (m.screenOff) SCREEN_OFF_SHORT else "").filter { it.isNotEmpty() }.joinToString(" · "),
-                icon = R.drawable.ic_car_warning, color = color, browsable = true) {
-                screenManager.push(DeviceListScreen(carContext, DeviceFilter.FLAGGED))
-            }
+            row(text, listOf("Watching for cameras and speed limits", m.silenced).filter { it.isNotEmpty() }.joinToString(" · "),
+                icon = R.drawable.ic_car_warning, color = color)
         } else {
-            row("Not scanning", "Tap Start to listen for nearby equipment", icon = R.drawable.ic_tile_scan)
+            row("Not scanning", "Tap Start to watch for cameras and speed limits", icon = R.drawable.ic_tile_scan)
         }
         m.camera?.let { (cam, d) ->
             rows += row("${cam.label} ahead", NearbyMapScreen.distanceText(d) + (cam.operator?.let { " · $it" } ?: ""),
@@ -92,18 +78,16 @@ class HomeScreen(carContext: CarContext) : LiveScreen(carContext) {
         rows += row("Recent alerts (${m.alerts})",
             m.newestAlert?.let { "${it.label} · ${CarUi.ageText(now - it.time)}" } ?: "None yet",
             icon = R.drawable.ic_car_history, browsable = true) { screenManager.push(RecentAlertsScreen(carContext)) }
-        rows += row(if (m.liveMap) "Live map & navigation" else "Map: devices & cameras around me",
+        rows += row(if (m.liveMap) "Live map & navigation" else "Map: cameras around me",
             icon = R.drawable.ic_car_navigate, browsable = true) {
-            screenManager.push(if (m.liveMap) LiveMapScreen(carContext) else DevicesMapScreen(carContext))
+            screenManager.push(mapScreen(carContext))
         }
-        rows += row("Nearby devices (${m.devices})", "Flagged, trackers, drones and more",
-            icon = R.drawable.ic_car_drone, browsable = true) { screenManager.push(NearbyDevicesScreen(carContext)) }
         if (Prefs.CELL_NETWORK && m.camera == null && m.cellSummary != null) {
             rows += row("Cell towers", m.cellSummary, icon = R.drawable.ic_car_tower, browsable = true) {
                 screenManager.push(CellsScreen(carContext))
             }
         }
-        rows += row("More", listOfNotNull("Snooze alerts", "voice", "cell towers".takeIf { Prefs.CELL_NETWORK }, "hardware".takeIf { Prefs.EXTERNAL_HARDWARE }).joinToString(", "), icon = R.drawable.ic_car_more, browsable = true) {
+        rows += row("More", listOfNotNull("Snooze alerts", "voice", "cell towers".takeIf { Prefs.CELL_NETWORK }).joinToString(", "), icon = R.drawable.ic_car_more, browsable = true) {
             screenManager.push(MoreScreen(carContext))
         }
         // More must stay reachable even when the host limits the row count.
@@ -134,7 +118,7 @@ class HomeScreen(carContext: CarContext) : LiveScreen(carContext) {
             try {
                 carContext.requestPermissions(missing) { granted, _ ->
                     if (Permissions.missingRequired(carContext).isEmpty() && granted.isNotEmpty()) start()
-                    else toast("Grant location and nearby-devices on your phone")
+                    else toast("Grant location on your phone")
                 }
             } catch (e: Exception) {
                 toast("Open ESMER TRAFFIC on your phone to grant permissions")
@@ -143,8 +127,7 @@ class HomeScreen(carContext: CarContext) : LiveScreen(carContext) {
         }
         try {
             ScanForegroundService.start(carContext)
-            // Android cuts Bluetooth scanning back while the phone screen is off: say so up front.
-            toast(if (phoneScreenOn(carContext)) "Scanning started" else SCREEN_OFF_WARNING)
+            toast("Scanning started")
         } catch (e: Exception) {
             toast("Couldn't start - open ESMER TRAFFIC on your phone")
         }
@@ -160,14 +143,9 @@ class HomeScreen(carContext: CarContext) : LiveScreen(carContext) {
     private fun toast(msg: String) = CarToast.makeText(carContext, msg, CarToast.LENGTH_LONG).show()
 
     companion object {
-        const val SCREEN_OFF_SHORT = "Phone screen off: Bluetooth limited"
-        /** Fits the two lines a car toast shows. */
-        const val SCREEN_OFF_WARNING = "Phone screen off: Android limits Bluetooth scanning. WiFi, cells and cameras still work."
-
-        /** True while the phone's own screen is on (Android Auto projects to the car with it off). */
-        fun phoneScreenOn(context: android.content.Context): Boolean = runCatching {
-            context.getSystemService(android.os.PowerManager::class.java).isInteractive
-        }.getOrDefault(true)
+        /** The map: our own pannable one where the car allows it, otherwise the map of cameras around you. */
+        fun mapScreen(carContext: CarContext): androidx.car.app.Screen =
+            if (liveMapAvailable(carContext)) LiveMapScreen(carContext) else NearbyMapScreen(carContext)
 
         /** Our own pannable map needs car API 7 and the surface permission (not every build declares it). */
         fun liveMapAvailable(carContext: CarContext): Boolean = runCatching {

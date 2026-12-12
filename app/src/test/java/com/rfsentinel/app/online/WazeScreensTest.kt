@@ -6,14 +6,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatSpinner
-import androidx.recyclerview.widget.ListAdapter
-import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.slider.Slider
-import com.rfsentinel.app.MainActivity
 import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.settings.SettingsActivity
 import com.rfsentinel.app.service.ScanForegroundService
-import com.rfsentinel.app.ui.DeviceRow
 import com.rfsentinel.app.ui.WazeStatusActivity
 import com.rfsentinel.app.util.Prefs
 import org.junit.After
@@ -116,27 +112,4 @@ class WazeScreensTest {
         visual.finish()
     }
 
-    @Test
-    fun theMainListPinsAnUrgentWazeReportAboveEverythingElse() {
-        wazeOn(direct = true)
-        ScanForegroundService.isRunning = true
-        val report = WazePolice.Report("r1", 10.0, 10.0, null, null, null, 0, null)
-        val hit = WazePolice.hit(report, 10.0, 10.0, 0L)!!.first
-        WazePolice.publish(
-            listOf(WazePolice.Shown(report, hit, WazePolice.Where(120.0, "N", WazePolice.Side.AHEAD, 5f), WazeTrend.Trend.CLOSING)),
-            1L
-        )
-        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        shadowOf(Looper.getMainLooper()).idle()
-        val list = activity.findViewById<RecyclerView>(com.rfsentinel.app.R.id.recyclerView)
-        @Suppress("UNCHECKED_CAST")
-        val rows = (list.adapter as ListAdapter<DeviceRow, *>).currentList
-        // Grouped by category by default: the report heads the Alerts section, right under its header.
-        val first = rows.first { !it.header }
-        assertTrue(rows.indexOf(first) <= 1 && (rows.indexOf(first) == 0 || rows[0].title.startsWith("Alerts")))
-        assertEquals("Police reported on Waze", first.title)
-        assertEquals("120 m N · ahead · closing in · 1 report", first.subtitle)
-        assertTrue("flashing: it is above the alert threshold", first.flashing)
-        activity.finish()
-    }
 }

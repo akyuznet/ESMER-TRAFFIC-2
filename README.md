@@ -150,19 +150,19 @@ The alert settings are in **Settings**, next to *Test loud warning*. Search Sett
 Letting go of a size slider shows a sample box straight away.
 
 A fresh install starts with ESMER-TRAFFIC2's own set-up already applied (`util/DefaultSettings.kt`). It has a dark theme,
-camera alerts within 200 km, Waze police reports, navigation-volume alerts, and the Bluetooth/WiFi scanners off.
+camera alerts within 200 km, Waze police reports and navigation-volume alerts.
 An existing install keeps whatever was already chosen.
 
 ## What was removed or hidden
 
-ESMER-TRAFFIC2 is about driving, so RF Sentinel's radio-scanning side is hidden from the interface and switched off by
-default. That covers cell towers, WiFi, Bluetooth, the SDR/hardware screens and aircraft. The result:
+ESMER-TRAFFIC2 is about driving, so RF Sentinel's nearby-radio scanning is removed, and its cell tower, SDR/hardware
+and aircraft screens are hidden and switched off by default. The result:
 
-- The app opens straight to the **map only**, without the device list, radar, banners or status lines.
+- The app opens straight to the **map**.
 - **Stop** is in the title bar.
-- The scanners don't run, which saves battery and CPU on a long drive.
+- Nothing scans for radios in the background, which saves battery and CPU on a long drive.
 
-The code is still there, so it can be brought back.
+The cell tower, SDR and aircraft code is still there, so it can be brought back.
 
 ## Built-in data
 

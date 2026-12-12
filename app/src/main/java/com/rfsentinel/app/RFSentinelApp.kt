@@ -3,11 +3,7 @@ package com.rfsentinel.app
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import android.app.Application
-import android.util.Log
 import com.rfsentinel.app.car.CarState
-import com.rfsentinel.app.data.WhitelistCache
-import com.rfsentinel.app.detect.VendorDb
-import com.rfsentinel.app.oui.OuiWatchlist
 import com.rfsentinel.app.util.NotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,10 +95,8 @@ class RFSentinelApp : Application() {
         com.rfsentinel.app.util.HwLog.init(this)
         com.rfsentinel.app.service.SdrTrack.init(this)
         com.rfsentinel.app.util.HwLogs.sdr.onLine = { com.rfsentinel.app.service.SdrTrack.add(it) }
-        com.rfsentinel.app.util.HwLogs.usbWifi.onLine = { com.rfsentinel.app.service.SdrTrack.add("USB WiFi: $it") }
         com.rfsentinel.app.util.CrashLog.install(this)
         appScope.launch(Dispatchers.IO) { com.rfsentinel.app.util.CrashLog.recordExits(this@RFSentinelApp) }
-        com.rfsentinel.app.ui.DeviceFilter.excludeAirTags = com.rfsentinel.app.util.Prefs.excludeAirTags(this)
         com.rfsentinel.app.ui.ThemeManager.install(this)
         com.rfsentinel.app.ui.ScreenAwake.install(this)
         com.rfsentinel.app.ui.CenterAlert.install(this)
@@ -116,20 +110,13 @@ class RFSentinelApp : Application() {
             override fun onActivityDestroyed(a: android.app.Activity) {}
         })
         NotificationHelper.createChannels(this)
-        com.rfsentinel.app.detect.DeviceIntel.applyUnits(this)
+        com.rfsentinel.app.util.Units.apply(this)
         // A downloaded update is done with once the app starts again (installed, or given up on).
         appScope.launch { com.rfsentinel.app.util.UpdateInstaller.cleanUp(this@RFSentinelApp) }
         // A fresh process means no camera download is running: drop any leftover progress.
         NotificationHelper.clearStaleCameraDownload(this)
-        // Off the main thread: the scanner loads it itself before it starts, so nothing waits on this one.
-        appScope.launch(Dispatchers.IO) { OuiWatchlist.load(this@RFSentinelApp) }
-        WhitelistCache.start(this, appScope)
-        appScope.launch(Dispatchers.IO) { com.rfsentinel.app.data.TrackerMutes.load(this@RFSentinelApp) }
-        appScope.launch(Dispatchers.IO) { com.rfsentinel.app.data.TrustedNetworks.load(this@RFSentinelApp) }
-        appScope.launch(Dispatchers.IO) { com.rfsentinel.app.data.TrustRules.load(this@RFSentinelApp) }
         appScope.launch(Dispatchers.IO) { com.rfsentinel.app.alpr.IgnoredCameras.load(this@RFSentinelApp) }
         CarState.start(this)
-        // ~60k vendor rows: load off the main thread; lookups return null until ready.
         // A trace left "recording" by a crash / force-stop gets closed.
         appScope.launch { runCatching { com.rfsentinel.app.service.TripRecorder.closeStale(this@RFSentinelApp) } }
         // The CCTV cache too, at the same time, so the map has both ready when it opens.
@@ -153,10 +140,6 @@ class RFSentinelApp : Application() {
                 com.rfsentinel.app.ui.MapIcons.configureOsm(this@RFSentinelApp)
                 org.osmdroid.tileprovider.modules.SqlTileWriter().onDetach()
             }
-        }
-        appScope.launch(Dispatchers.IO) {
-            runCatching { VendorDb.load { assets.open(it) } }
-                .onFailure { Log.e("RFSentinelApp", "Vendor database failed to load", it) }
         }
     }
 }

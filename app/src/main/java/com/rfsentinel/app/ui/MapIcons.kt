@@ -52,7 +52,7 @@ object MapIcons {
         KnownCamera.Kind.RED_LIGHT -> 0xFF7B1FA2.toInt()
     }
 
-    /** A small camera glyph, distinct from the round device dots: red plate reader, amber speed, purple red-light. */
+    /** A small camera glyph, distinct from the round dots: red plate reader, amber speed, purple red-light. */
     fun cameraIcon(dp: Float, kind: KnownCamera.Kind): Bitmap {
         val w = (22 * dp).toInt(); val h = (16 * dp).toInt()
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -129,7 +129,7 @@ object MapIcons {
         return bmp
     }
 
-    /** A round device dot with a white ring. */
+    /** A round dot with a white ring. */
     fun dot(dp: Float, color: Int, sizeDp: Int, ringDp: Float = 2f) = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(color)

@@ -14,8 +14,8 @@ import java.io.FileNotFoundException
  *
  *     adb exec-out content read --uri content://com.rfsentinel.app.logs/sdr
  *
- * Paths: "" lists what there is; a log by its file name without ".log" (sdr, usbwifi, phone...), the same report as
- * Settings › Export a hardware log; "trace/latest" or "trace/<id>" for a trace's or snapshot's activity CSV;
+ * Paths: "" lists what there is; a log by its file name without ".log" (sdr), the same report as
+ * Settings › Export the RTL-SDR log; "trace/latest" or "trace/<id>" for a trace's activity CSV;
  * "files" lists the app's private storage; "file/<absolute path>" reads one of those files as it is (databases,
  * settings, crash log, caches). Read-only SQL on a database:
  *
@@ -76,7 +76,7 @@ class LogProvider : ContentProvider() {
         val base = "content://${context?.packageName}.logs"
         append("ESMER TRAFFIC over adb: adb exec-out content read --uri $base/<path>\n\nHardware logs:\n")
         HwLogs.all.forEach { append("  ${it.file.removeSuffix(".log")}  - ${it.title}\n") }
-        append("\nTraces and snapshots with SDR / USB WiFi activity, newest first:\n  trace/latest\n")
+        append("\nTraces with SDR activity, newest first:\n  trace/latest\n")
         com.rfsentinel.app.service.SdrTrack.ids().forEach { (id, bytes) -> append("  trace/$id  (${bytes / 1024} KB)\n") }
         append("\nPrivate storage:\n  files  - every file: size, last changed, path\n  file/<path>  - one file as it is, e.g. file")
         append(context?.getDatabasePath("rfsentinel.db")?.path.orEmpty())

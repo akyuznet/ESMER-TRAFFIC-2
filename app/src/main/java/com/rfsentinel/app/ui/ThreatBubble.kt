@@ -30,16 +30,14 @@ import kotlin.math.min
 
 /**
  * A small floating bubble drawn over other apps (e.g. Waze, Google Maps) while
- * scanning: green = all clear, orange = a probable match, red = a strong match
- * or something following you, with the number of flagged devices. Tap to open
+ * scanning: green = all clear, orange = a recent cell network warning. Tap to open
  * the app, drag to move. Needs the "Display over other apps" permission; hidden
- * while RF Sentinel itself is on screen. Each new alert also shows a small card
- * next to the bubble for a few seconds saying what was detected, and Locate or
- * pinpointing shows the live read card under it (unless the floating map shows it).
+ * while RF Sentinel itself is on screen. Each new alert (a camera, a Waze report...)
+ * also shows a small card next to the bubble for a few seconds saying what it is.
  */
 object ThreatBubble {
 
-    enum class Level(val color: Int) { CLEAR(0xFF2E7D32.toInt()), WEAK(0xFF8D6E00.toInt()), PROBABLE(0xFFE08A00.toInt()), DANGER(0xFFC62828.toInt()) }
+    enum class Level(val color: Int) { CLEAR(0xFF2E7D32.toInt()), PROBABLE(0xFFE08A00.toInt()) }
 
     private val main = Handler(Looper.getMainLooper())
     private var view: BubbleView? = null
@@ -47,17 +45,15 @@ object ThreatBubble {
     private var popupView: TextView? = null
     private val hidePopup = Runnable { popupView?.let { removePopupNow(it.context) } }
     private const val POPUP_MS = 6_000L
-    /** The live read card (Locate or pinpointing) under the bubble. */
-    private var live: LiveReadOverlay? = null
 
     fun canShow(context: Context) = Settings.canDrawOverlays(context)
 
     /** Shows or updates the bubble (any thread). */
-    fun update(context: Context, level: Level, count: Int) = main.post {
+    fun update(context: Context, level: Level) = main.post {
         val app = context.applicationContext
         if (!canShow(app)) { removeNow(app); return@post }
         val v = view ?: add(app) ?: return@post
-        v.set(level, count)
+        v.set(level)
     }
 
     fun hide(context: Context) = main.post { removeNow(context.applicationContext) }
@@ -70,7 +66,6 @@ object ThreatBubble {
         lp.width = sizePx(app); lp.height = lp.width
         keepOnScreen(app, lp)
         runCatching { (app.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
-        live?.replace()
     }
 
     /** Settings › Reset bubble position: back where it starts (it can be dragged off screen or behind the system buttons). */
@@ -83,7 +78,6 @@ object ThreatBubble {
         lp.x = (8 * d).toInt(); lp.y = (180 * d).toInt()
         keepOnScreen(app, lp)
         runCatching { (app.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
-        live?.replace()
     }
 
     private fun sizePx(context: Context) = (Prefs.threatBubbleDp(context) * context.resources.displayMetrics.density).toInt()
@@ -166,7 +160,6 @@ object ThreatBubble {
 
     private fun removeNow(context: Context) {
         removePopupNow(context)
-        live?.stop(); live = null
         val v = view ?: return
         runCatching { (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) }
         view = null; params = null
@@ -198,12 +191,12 @@ object ThreatBubble {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - downX; val dy = e.rawY - downY
                     if (!moved && (abs(dx) > 8 * d || abs(dy) > 8 * d)) { moved = true; removePopupNow(context) }
-                    if (moved) { lp.x = startX + dx.toInt(); lp.y = startY + dy.toInt(); runCatching { wm.updateViewLayout(v, lp) }; live?.replace() }
+                    if (moved) { lp.x = startX + dx.toInt(); lp.y = startY + dy.toInt(); runCatching { wm.updateViewLayout(v, lp) } }
                 }
                 MotionEvent.ACTION_UP -> {
                     if (moved) {
                         // Dropped half off screen or behind the system buttons: slid back in.
-                        keepOnScreen(context, lp); runCatching { wm.updateViewLayout(v, lp) }; live?.replace()
+                        keepOnScreen(context, lp); runCatching { wm.updateViewLayout(v, lp) }
                         prefs.edit { putInt("x", lp.x); putInt("y", lp.y) }
                     }
                     else context.startActivity(Intent(context, MainActivity::class.java)
@@ -212,28 +205,13 @@ object ThreatBubble {
             }
             true
         }
-        return runCatching { wm.addView(v, lp); view = v; params = lp; v }.getOrNull()?.also {
-            live = LiveReadOverlay(context, wanted = { !FloatingMap.showing }) { clp, h -> placeLive(context, clp, h) }.also { it.start() }
-        }
+        return runCatching { wm.addView(v, lp); view = v; params = lp; v }.getOrNull()
     }
 
-    /** The live read card just under the bubble, its left edge on the bubble's (kept on screen); above it near the bottom. */
-    private fun placeLive(context: Context, clp: WindowManager.LayoutParams, h: Int) {
-        val b = params ?: return
-        val dm = context.resources.displayMetrics
-        val d = dm.density
-        val gap = (6 * d).toInt()
-        clp.gravity = Gravity.TOP or Gravity.START
-        clp.width = (260 * d).toInt().coerceAtMost(dm.widthPixels - (16 * d).toInt())
-        clp.x = b.x.coerceIn(0, (dm.widthPixels - clp.width).coerceAtLeast(0))
-        clp.y = if (b.y + b.height + gap + h <= dm.heightPixels) b.y + b.height + gap else (b.y - gap - h).coerceAtLeast(0)
-    }
-
-    /** The drawn bubble: coloured disc, white ring, count or check mark. */
+    /** The drawn bubble: coloured disc, white ring, check mark (all clear) or "!". */
     private class BubbleView(context: Context) : View(context) {
         private val d = resources.displayMetrics.density
         private var level = Level.CLEAR
-        private var count = 0
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * d; color = 0xFFFFFFFF.toInt() }
         private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -242,10 +220,10 @@ object ThreatBubble {
 
         init { contentDescription = "ESMER TRAFFIC threat level" }
 
-        fun set(level: Level, count: Int) {
-            if (level == this.level && count == this.count) return
-            this.level = level; this.count = count
-            contentDescription = "ESMER TRAFFIC: ${if (count == 0) "all clear" else "$count flagged"}"
+        fun set(level: Level) {
+            if (level == this.level) return
+            this.level = level
+            contentDescription = "ESMER TRAFFIC: ${if (level == Level.CLEAR) "all clear" else "warning"}"
             invalidate()
         }
 
@@ -254,10 +232,9 @@ object ThreatBubble {
             fill.color = (level.color and 0x00FFFFFF) or 0xE6000000.toInt()
             canvas.drawCircle(width / 2f, height / 2f, r, fill)
             canvas.drawCircle(width / 2f, height / 2f, r, ring)
-            val label = if (count == 0) "✓" else if (count > 99) "99+" else count.toString()
-            // Sized to the bubble (Settings › Bubble size): 20 sp / 14 sp at the 52 dp default.
-            val scale = width / (52 * d)
-            text.textSize = (if (label.length > 2) 14 * d else 20 * d) * scale
+            val label = if (level == Level.CLEAR) "✓" else "!"
+            // Sized to the bubble (Settings › Bubble size): 20 sp at the 52 dp default.
+            text.textSize = 20 * d * width / (52 * d)
             canvas.drawText(label, width / 2f, height / 2f - (text.descent() + text.ascent()) / 2, text)
         }
     }

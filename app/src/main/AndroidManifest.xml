@@ -2,37 +2,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
-
-    <!-- Legacy Bluetooth permissions: required for BLE scanning on API 26-30. -->
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-
-    <!-- BLE scanning on API 31+. Deliberately NOT flagged neverForLocation: that flag
-         makes Android strip some beacon-style advertisements from results, and we
-         hold location permission anyway (WiFi scan results require it). -->
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
-    <!-- Your car's Bluetooth connection for auto-start, OUI-SPY boards and Sentinel Link (asked when you turn them on). -->
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- Sentinel Link: other RF Sentinel phones find this one by a Bluetooth advert (API 31+). -->
-    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
-    <!-- Android Auto: the plate camera & drone map screen (PlaceListMapTemplate). -->
+    <!-- Android Auto: the plate camera map screen (PlaceListMapTemplate). -->
     <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
-    <!-- Android Auto: draw RF Sentinel's own pannable map (devices, cameras, route). -->
+    <!-- Android Auto: draw RF Sentinel's own pannable map (cameras, route). -->
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
-    <!-- Optional ESP32 boards (OUI-Spy / GhostESP / Marauder, or a Flipper Zero bridging one) on a USB OTG cable. -->
+    <!-- Optional RTL-SDR dongle or HackRF on a USB OTG cable. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <!-- Android 13+: Wi-Fi Aware (drone Remote ID over NAN). -->
-    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <!-- MapLibre and Mapbox list this, but neither calls any WiFi API; the app itself has no WiFi features. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Android 14+ starts a connectedDevice foreground service only with one of a few permissions: this normal one
+         (granted at install) keeps the scan service starting, also at boot, where the location type is refused. -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <!-- Only used for map data (the map's tiles, the roads for the Waze "ahead" check, camera lists). Scanning,
@@ -59,13 +45,6 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
-        </intent>
-        <!-- Music apps for Settings > Autostart > Play music in the car (receiver.CarMusic). -->
-        <intent>
-            <action android:name="android.media.browse.MediaBrowserService" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.MEDIA_BUTTON" />
         </intent>
     </queries>
 
@@ -95,7 +74,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Plugging in an SDR, ESP32 board or USB WiFi adapter: Android offers RF Sentinel, which then has USB access. -->
+        <!-- Plugging in an RTL-SDR or HackRF: Android offers RF Sentinel, which then has USB access. -->
         <activity
             android:name=".usb.UsbAttachActivity"
             android:exported="true"
@@ -111,27 +90,12 @@
                 android:resource="@xml/usb_device_filter" />
         </activity>
         <activity android:name=".settings.SettingsActivity" android:exported="false" />
-        <activity android:name=".whitelist.WhitelistActivity" android:exported="false" />
-        <!-- Exported for shared-watchlist links (rfsentinel://w/<code>); importing always asks first. -->
-        <activity android:name=".ouilist.OuiListActivity" android:exported="true" android:launchMode="singleTop">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="rfsentinel" android:host="w" />
-            </intent-filter>
-        </activity>
-        <activity android:name=".probes.ProbeListActivity" android:exported="false" />
         <activity android:name=".ui.DetectionLogActivity" android:exported="false" />
-        <activity android:name=".ui.DeviceHistoryActivity" android:exported="false" />
         <activity android:name=".ui.ThemeMakerActivity" android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
         <activity android:name=".ui.CellTowersActivity" android:exported="false" />
         <activity android:name=".ui.GnssActivity" android:exported="false" />
         <activity android:name=".ui.WazeStatusActivity" android:exported="false" />
-        <activity android:name=".ui.SentinelLinkActivity" android:exported="false" />
-        <activity android:name=".ui.WifiAnalyzerActivity" android:exported="false" />
-        <activity android:name=".ui.AntennaCheckActivity" android:exported="false" />
         <activity android:name=".ui.AircraftActivity" android:exported="false" />
         <activity android:name=".ui.P25Activity" android:exported="false" />
         <activity android:name=".ui.PagerActivity" android:exported="false" />
@@ -153,15 +117,7 @@
             android:exported="false"
             android:parentActivityName=".MainActivity" />
         <activity
-            android:name=".ui.SnapshotActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.TripsActivity" />
-        <activity
             android:name=".ui.HistoryActivity"
-            android:exported="false"
-            android:parentActivityName=".MainActivity" />
-        <activity
-            android:name=".ui.DeviceDetailActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity" />
 
@@ -240,7 +196,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Alert buttons: snooze / mute this on the phone, "Mute N min" / "Ignore" on the car screen. -->
+        <!-- Alert buttons: snooze on the phone, "Mute N min" on the car screen. -->
         <receiver
             android:name=".receiver.AlertActionReceiver"
             android:exported="false" />
@@ -249,18 +205,9 @@
             android:name=".receiver.CarMessageReceiver"
             android:exported="false" />
 
-        <receiver
-            android:name=".receiver.CarBluetoothReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
-                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
-            </intent-filter>
-        </receiver>
-
         <receiver android:name=".util.UpdateStatusReceiver" android:exported="false" />
 
-        <!-- Hardware logs for adb only (DUMP: adb's shell has it, apps can't). See util/LogProvider.kt. -->
+        <!-- The RTL-SDR log and app data for adb only (DUMP: adb's shell has it, apps can't). See util/LogProvider.kt. -->
         <provider
             android:name=".util.LogProvider"
             android:authorities="${applicationId}.logs"

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.DialogInterface
 import androidx.appcompat.app.AlertDialog
 import androidx.test.core.app.ApplicationProvider
-import com.rfsentinel.app.util.Prefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -29,7 +28,6 @@ class MapSafetyScreenTest {
         ctx = ApplicationProvider.getApplicationContext()
         ctx.getSharedPreferences("map_safety", Context.MODE_PRIVATE).edit().clear().commit()
         MapSafety.live = false
-        Prefs.setViewPanes(ctx, setOf("map", "list"))
     }
 
     private fun titleOf(d: AlertDialog) = d.findViewById<android.widget.TextView>(androidx.appcompat.R.id.alertTitle)!!.text.toString()
@@ -52,7 +50,6 @@ class MapSafetyScreenTest {
         assertNotNull(dialog.getButton(DialogInterface.BUTTON_NEGATIVE))
         assertTrue("the map is not started behind the question",
             activity.supportFragmentManager.findFragmentById(com.rfsentinel.app.R.id.mapHost) == null)
-        assertEquals("the saved main screen view lost the map", setOf("list"), Prefs.viewPanes(ctx))
 
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -60,7 +57,7 @@ class MapSafetyScreenTest {
     }
 
     @Test
-    fun theMainScreenJustSaysSo() {
+    fun withoutARetryItJustSaysSo() {
         val activity = Robolectric.buildActivity(androidx.appcompat.app.AppCompatActivity::class.java).create().get()
         activity.setTheme(com.rfsentinel.app.R.style.Theme_RFSentinel)
         MapSafetyUi.tell(activity, MapSafety.Recovery.MAP_OFF)

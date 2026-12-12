@@ -1,6 +1,5 @@
 package com.rfsentinel.app.util
 
-import android.bluetooth.le.ScanSettings
 import android.content.Context
 import androidx.core.content.edit
 import com.rfsentinel.app.detect.Category
@@ -15,45 +14,6 @@ object Prefs {
     private fun setInt(c: Context, key: String, v: Int) = sp(c).edit { putInt(key, v) }
 
     // ---- Scanning -------------------------------------------------------------
-
-    // Android allows ~4 WiFi scans per 2 minutes per app; polling faster than
-    // ~30s just gets throttled (visible as "Scan request ... throttled" in logcat).
-    fun scanIntervalMs(context: Context): Long =
-        sp(context).getLong("scan_interval_ms", 30_000L)
-
-    fun setScanIntervalMs(context: Context, value: Long) {
-        sp(context).edit { putLong("scan_interval_ms", value) }
-    }
-
-    fun bleEnabled(context: Context): Boolean = BLUETOOTH && bool(context, "ble_enabled", true)
-    fun setBleEnabled(context: Context, value: Boolean) = setBool(context, "ble_enabled", value)
-
-    fun wifiEnabled(context: Context): Boolean = WIFI && bool(context, "wifi_enabled", true)
-    fun setWifiEnabled(context: Context, value: Boolean) = setBool(context, "wifi_enabled", value)
-
-    /** ScanSettings.SCAN_MODE_*; low latency catches the most but costs the most battery. */
-    fun bleScanMode(context: Context): Int = int(context, "ble_scan_mode", ScanSettings.SCAN_MODE_LOW_LATENCY)
-    /** Times the phone's Bluetooth stopped during an extended (long-range) scan on this Android build. */
-    fun bleExtendedStrikes(context: Context, build: String = android.os.Build.FINGERPRINT): Int =
-        if (sp(context).getString("ble_ext_build", null) == build) int(context, "ble_ext_strikes", 0) else 0
-    /** One more of [bleExtendedStrikes]; returns how many now. */
-    fun addBleExtendedStrike(context: Context, build: String = android.os.Build.FINGERPRINT): Int =
-        (bleExtendedStrikes(context, build) + 1).also { n -> sp(context).edit { putString("ble_ext_build", build); putInt("ble_ext_strikes", n) } }
-    /** Its Bluetooth stopped twice during extended scans: ordinary scans only, until Android is updated. */
-    fun bleLegacyOnly(context: Context, build: String = android.os.Build.FINGERPRINT) = bleExtendedStrikes(context, build) >= 2
-    /** An extended scan is running; still set at the next start when the app was killed during one. */
-    fun bleExtendedRunning(context: Context): Boolean = bool(context, "ble_ext_running", false)
-    fun setBleExtendedRunning(context: Context, v: Boolean) = setBool(context, "ble_ext_running", v)
-    fun setBleScanMode(context: Context, value: Int) = setInt(context, "ble_scan_mode", value)
-    /** Lighter Bluetooth scan while Bluetooth audio (headphones, car, speaker) is connected, so music doesn't stutter. */
-    fun bleEaseForAudio(context: Context) = bool(context, "ble_ease_audio", false)
-    fun setBleEaseForAudio(context: Context, on: Boolean) = setBool(context, "ble_ease_audio", on)
-    /** Bluetooth listens only (Android 16 QPR2+): a device shows from one heard advert, without its scan response (often its name). */
-    fun blePassive(context: Context) = bool(context, "ble_passive", false)
-    fun setBlePassive(context: Context, on: Boolean) = setBool(context, "ble_passive", on)
-    /** Every Bluetooth device stays heard with the screen off (Android 13+), not just the listed makers; more battery. */
-    fun bleScreenOffAll(context: Context) = bool(context, "ble_screen_off_all", false)
-    fun setBleScreenOffAll(context: Context, on: Boolean) = setBool(context, "ble_screen_off_all", on)
 
     fun autoStartOnBoot(context: Context): Boolean = bool(context, "auto_start_boot", false)
     fun setAutoStartOnBoot(context: Context, value: Boolean) = setBool(context, "auto_start_boot", value)
@@ -70,35 +30,17 @@ object Prefs {
     const val CELL_NETWORK = false
 
     /**
-     * ESMER-TRAFFIC2 leaves out everything WiFi: the phone's WiFi scans, USB WiFi adapters, WiFi sightings from ESP32 boards,
-     * Wi-Fi Aware drone Remote ID, requested networks and WiGLE, the WiFi tools and filters. Hidden or off; the code stays,
-     * and true brings it all back. (The internet connection itself is untouched.)
-     */
-    const val WIFI = false
-
-    /**
-     * ESMER-TRAFFIC2 leaves out Bluetooth scanning too: the phone's Bluetooth scan, USB Bluetooth adapters, the OUI-SPY
-     * board, and Bluetooth sightings from other hardware. Hidden or off; true brings it back. (Connecting to the car and
-     * its audio over Bluetooth is untouched.)
-     */
-    const val BLUETOOTH = false
-
-    /**
      * ESMER-TRAFFIC2 leaves out the RTL-SDR radio integration: radio sweeps, P25 talkgroups, pagers, tyre sensors and
      * ADS-B from a USB dongle. Hidden or off; true brings it back. (Police aircraft from the online feeds stay.)
      */
     const val SDR = false
-
-    /** ESMER-TRAFFIC2 leaves out external hardware (ESP32 boards on USB and their hardware logs): hidden, not started. */
-    const val EXTERNAL_HARDWARE = false
 
     /** ESMER-TRAFFIC2 leaves out police aircraft (the online ADS-B feeds): not polled, no alerts, no settings, chip or map layer. */
     const val AIRCRAFT = false
 
     fun categoryEnabled(context: Context, category: Category): Boolean =
         (CELL_NETWORK || category != Category.CELL_ANOMALY) && (SDR || category != Category.RADIO) &&
-            (AIRCRAFT || category != Category.AIRCRAFT) && bool(context, "cat_" + category.name,
-            if (category == Category.MOBILE_PRINTER) categoryEnabled(context, Category.PUBLIC_SAFETY) else category.defaultEnabled)
+            (AIRCRAFT || category != Category.AIRCRAFT) && bool(context, "cat_" + category.name, category.defaultEnabled)
 
     fun setCategoryEnabled(context: Context, category: Category, value: Boolean) =
         setBool(context, "cat_" + category.name, value)
@@ -106,12 +48,14 @@ object Prefs {
     /** The ways a category doesn't alert you (Settings › What to detect): banner, sound, voice, vibration, radar beep. */
     fun categoryAlertsOff(context: Context, category: Category): Set<com.rfsentinel.app.data.AlertKind> =
         (sp(context).getString("cat_alerts_off_" + category.name, null)?.let { com.rfsentinel.app.data.AlertKind.parse(it) }
-            // Mobile printers are mostly store/office Zebra and Brother devices: listed and logged, silent until you turn alerts on.
-            ?: if (category == Category.MOBILE_PRINTER) com.rfsentinel.app.data.AlertKind.entries.toSet() else emptySet()).let {
+            ?: emptySet()).let {
             // Saved before these had no Beep chip: Beep off meant "stop the beeping", which is their alert sound.
-            if (!hasRadarTicks(category) && com.rfsentinel.app.data.AlertKind.BEEP in it)
-                it - com.rfsentinel.app.data.AlertKind.BEEP + com.rfsentinel.app.data.AlertKind.SOUND else it
+            if (category in BEEP_WAS_SOUND && com.rfsentinel.app.data.AlertKind.BEEP in it)
+                it - com.rfsentinel.app.data.AlertKind.BEEP + com.rfsentinel.app.data.AlertKind.SOUND
+            else if (!hasRadarTicks(category)) it - com.rfsentinel.app.data.AlertKind.BEEP else it
         }
+
+    private val BEEP_WAS_SOUND = setOf(Category.AIRCRAFT, Category.POLICE_REPORT, Category.GNSS, Category.CELL_ANOMALY)
 
     fun setCategoryAlertsOff(context: Context, category: Category, off: Set<com.rfsentinel.app.data.AlertKind>) = sp(context).edit {
         val key = "cat_alerts_off_" + category.name
@@ -120,16 +64,15 @@ object Prefs {
         putString(key, com.rfsentinel.app.data.AlertKind.format(kept) ?: "")
     }
 
-    /** Radar beeps tick for devices heard nearby; these alerts aren't one (online reports, GPS, cell network). */
-    fun hasRadarTicks(category: Category) =
-        category !in setOf(Category.AIRCRAFT, Category.POLICE_REPORT, Category.GNSS, Category.CELL_ANOMALY)
+    /** Radar beeps tick only for a TETRA radio the RTL-SDR hears; other alerts have none. */
+    fun hasRadarTicks(category: Category) = category == Category.RADIO
 
     // ---- Alerts ---------------------------------------------------------------
 
     fun soundEnabled(context: Context): Boolean = bool(context, "sound_enabled", true)
     fun setSoundEnabled(context: Context, value: Boolean) = setBool(context, "sound_enabled", value)
 
-    /** Which phone volume alert sounds, Locate beeps and the alert voice follow. In the car they always use the car's speakers. */
+    /** Which phone volume alert sounds and the alert voice follow. In the car they always use the car's speakers. */
     enum class AlertVolume(val usage: Int) {
         NAVIGATION(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE),
         MEDIA(android.media.AudioAttributes.USAGE_MEDIA),
@@ -144,7 +87,7 @@ object Prefs {
     /**
      * How loud alerts play, in percent of the volume they follow ([AlertVolume] on the phone, the car's in the car):
      * [MIN_ALERT_LEVEL]..100, 100 = full (as before these existed). Critical: Strong alerts, something following you and
-     * the close warning. Normal: every other alert, radar ticks, Locate beeps, Waze call-outs and spoken status. Each
+     * the close warning. Normal: every other alert, Waze call-outs and spoken status. Each
      * covers the alert sound and the alert voice; driving directions aren't alerts and stay at full.
      */
     fun alertLevelNormal(context: Context): Int = int(context, "alert_level_normal", 100).coerceIn(MIN_ALERT_LEVEL, 100)
@@ -155,12 +98,6 @@ object Prefs {
     /** The critical or normal alerts volume as a gain on the sound (0.1..1). */
     fun alertGain(context: Context, critical: Boolean): Float =
         (if (critical) alertLevelCritical(context) else alertLevelNormal(context)) / 100f
-
-    /** How Locate leads you to a device: beeps, vibration taps, or both. */
-    enum class LocateFeedback { BEEPS, VIBRATION, BOTH }
-    fun locateFeedback(context: Context): LocateFeedback =
-        runCatching { LocateFeedback.valueOf(sp(context).getString("locate_feedback", null)!!) }.getOrDefault(LocateFeedback.BEEPS)
-    fun setLocateFeedback(context: Context, v: LocateFeedback) = sp(context).edit { putString("locate_feedback", v.name) }
 
     fun vibrateEnabled(context: Context): Boolean = bool(context, "vibrate_enabled", true)
     fun setVibrateEnabled(context: Context, value: Boolean) = setBool(context, "vibrate_enabled", value)
@@ -332,13 +269,6 @@ object Prefs {
     fun setSnoozeMinutes(context: Context, minutes: Int) = setInt(context, "snooze_minutes", minutes)
     val SNOOZE_CHOICES = listOf(5, 10, 15, 30, 60)
 
-    /** What a swipe on a flagged row of the main list does, one of [SWIPE_ACTIONS]: right mutes and left hides by default. */
-    fun swipeAction(context: Context, right: Boolean): String =
-        (sp(context).getString(if (right) "swipe_right" else "swipe_left", null) ?: if (right) "mute" else "hide").takeIf { it in SWIPE_ACTIONS } ?: "none"
-    fun setSwipeAction(context: Context, right: Boolean, action: String) =
-        sp(context).edit { putString(if (right) "swipe_right" else "swipe_left", action) }
-    val SWIPE_ACTIONS = listOf("mute", "hide", "none", "whitelist", "watchlist")
-
     /** Muted, or snoozed for a while: no alert sound or voice. */
     fun alertsSilenced(context: Context, now: Long = System.currentTimeMillis()): Boolean =
         alertsMuted(context) || now < alertsSnoozedUntil(context)
@@ -367,23 +297,11 @@ object Prefs {
     fun discreetMode(context: Context): Boolean = bool(context, "discreet_mode", false)
     fun setDiscreetMode(context: Context, value: Boolean) = setBool(context, "discreet_mode", value)
 
-    fun dedupeWindowMs(context: Context): Long = sp(context).getLong("dedupe_window_ms", 5 * 60_000L)
-    fun setDedupeWindowMs(context: Context, value: Long) {
-        sp(context).edit { putLong("dedupe_window_ms", value) }
-    }
 
     // ---- Location -------------------------------------------------------------
 
     fun gpsTaggingEnabled(context: Context): Boolean = bool(context, "gps_tagging_enabled", false)
     fun setGpsTaggingEnabled(context: Context, value: Boolean) = setBool(context, "gps_tagging_enabled", value)
-
-    /** Warn when a tracker or flagged device keeps moving with you. Needs location updates. */
-    /** Pinpoint flagged devices from many readings as you move (GPS runs precise every second while one is in range). */
-    fun pinpointFlagged(context: Context): Boolean = bool(context, "pinpoint_flagged", true)
-    fun setPinpointFlagged(context: Context, value: Boolean) = setBool(context, "pinpoint_flagged", value)
-    /** Pinpoint (and show the live read card for) only devices that alerted, not every flagged one. */
-    fun pinpointAlertsOnly(context: Context): Boolean = bool(context, "pinpoint_alerts_only", false)
-    fun setPinpointAlertsOnly(context: Context, value: Boolean) = setBool(context, "pinpoint_alerts_only", value)
 
     /**
      * How the app turns: NORMAL follows auto-rotate (never upside down on phones like the Pixel), ALL_WAYS
@@ -397,63 +315,21 @@ object Prefs {
             ?: if (bool(context, "upside_down", false)) Rotation.UPSIDE_DOWN else Rotation.NORMAL
     fun setRotation(context: Context, value: Rotation) = sp(context).edit { putString("rotation_mode", value.name) }
 
-    /** How tall the device list's and History's rows are (Settings › Appearance › List size). */
+    /** How tall the match history's rows are (Settings › Appearance › List size). */
     enum class ListSize { REGULAR, COMPACT, DENSE }
 
     fun listSize(context: Context): ListSize =
         sp(context).getString("list_size", null)?.let { v -> ListSize.entries.firstOrNull { it.name == v } } ?: ListSize.REGULAR
     fun setListSize(context: Context, value: ListSize) = sp(context).edit { putString("list_size", value.name) }
 
-    /** Settings › Appearance › Status colours: a distance box on flagged rows, next to their flashing (off by default). */
-    fun statusColours(context: Context): Boolean = bool(context, "status_colours", false)
-    fun setStatusColours(context: Context, on: Boolean) = sp(context).edit { putBoolean("status_colours", on) }
-
     fun fullscreen(context: Context): Boolean = bool(context, "fullscreen", false)
     fun setFullscreen(context: Context, value: Boolean) = setBool(context, "fullscreen", value)
 
+    /** Tire sensors (RTL-SDR): warn when a car's sensors keep moving with you (on by default). */
     fun followerAlerts(context: Context): Boolean = bool(context, "follower_alerts", true)
-    fun setFollowerAlerts(context: Context, value: Boolean) = setBool(context, "follower_alerts", value)
-
-    /** Settings › Trackers & followers › Watch this place ([com.rfsentinel.app.service.PlaceWatch]). Off by default. */
-    fun placeWatch(context: Context): Boolean = bool(context, "place_watch", false)
-    fun setPlaceWatch(context: Context, value: Boolean) {
-        // Turned on: a new watch, whatever an earlier one learned.
-        if (value && !placeWatch(context)) sp(context).edit { putLong("place_watch_since", System.currentTimeMillis()) }
-        setBool(context, "place_watch", value)
-    }
-    fun placeWatchSince(context: Context): Long = sp(context).getLong("place_watch_since", 0L)
-
-    /** Watch this place's numbers, AntiHunter's by default; each kept within [PLACE_LIMITS]. */
-    fun placeWatchSettings(context: Context): com.rfsentinel.app.service.PlaceWatch.Settings {
-        fun v(key: String) = placeWatchValue(context, key)
-        return com.rfsentinel.app.service.PlaceWatch.Settings(
-            learnMs = v("learn_min") * 60_000L, minRssi = v("min_rssi"), newWindowMs = v("new_window_s") * 1_000L,
-            absenceMs = v("gone_min") * 60_000L, reappearMs = v("back_min") * 60_000L, rssiChangeDb = v("jump_db"),
-            movedAfter = v("jumps"), radiusM = v("radius_m").toDouble(),
-        )
-    }
-    fun placeWatchValue(context: Context, key: String): Int =
-        PLACE_LIMITS.getValue(key).let { (def, lo, hi) -> int(context, "place_$key", def).coerceIn(lo, hi) }
-    /** Stores [value] for [key] within its limits; a blank or bad field ([value] null) goes back to the default. */
-    fun setPlaceWatchValue(context: Context, key: String, value: Int?) =
-        PLACE_LIMITS.getValue(key).let { (def, lo, hi) -> setInt(context, "place_$key", (value ?: def).coerceIn(lo, hi)) }
-    /** Watch this place's settings: default, lowest, highest. */
-    val PLACE_LIMITS = mapOf(
-        "learn_min" to Triple(5, 1, 120),
-        "min_rssi" to Triple(-60, -100, -20),
-        "new_window_s" to Triple(60, 10, 600),
-        "gone_min" to Triple(2, 1, 120),
-        "back_min" to Triple(5, 1, 240),
-        "jump_db" to Triple(20, 5, 60),
-        "jumps" to Triple(3, 1, 20),
-        "radius_m" to Triple(300, 50, 20_000),
-    )
 
     /** Start recording a trace automatically whenever scanning starts. */
     /** Warn when approaching a plate reader mapped in OpenStreetMap (needs downloaded data). */
-    /** Flock plate cameras among the detected ones (What to detect). */
-    fun flockCameras(context: Context): Boolean = bool(context, "flock_cameras", true)
-    fun setFlockCameras(context: Context, value: Boolean) = setBool(context, "flock_cameras", value)
     /** Alerts for cameras mapped in OpenStreetMap, apart from detected ones. Follows the plate camera switch until set. */
     fun mappedCameras(context: Context): Boolean = bool(context, "mapped_cameras", categoryEnabled(context, Category.ALPR))
     fun setMappedCameras(context: Context, value: Boolean) = setBool(context, "mapped_cameras", value)
@@ -480,64 +356,10 @@ object Prefs {
     /** Fetch known cameras for the map area on screen (and around you in the car) automatically. */
     /** Radius of "download the cameras around me" (Settings, setup wizard, map menu), in km. */
     /** How far to look for aircraft (ADS-B feeds), 10-50 km. */
-    /** How long an ordinary device stays in the list / radar after it was last heard (seconds). */
-    fun liveBleSec(context: Context): Int = int(context, "live_ble_sec", 30).coerceIn(5, 180)
-    fun setLiveBleSec(context: Context, sec: Int) = setInt(context, "live_ble_sec", sec.coerceIn(5, 180))
-    /** dB added to a Bluetooth device's signal for the list's bars only (its dBm and alerts unchanged). */
-    fun btBarBoost(context: Context): Int = int(context, "bt_bar_boost", 0).coerceIn(0, 30)
-    fun setBtBarBoost(context: Context, db: Int) = setInt(context, "bt_bar_boost", db.coerceIn(0, 30))
-    fun liveWifiSec(context: Context): Int = int(context, "live_wifi_sec", 60).coerceIn(minLiveWifiSec(context), 180)
-
-    /**
-     * The WiFi list window can go below 30 s only when "Wi-Fi scan throttling" is turned off in
-     * Developer options: otherwise Android scans about every 30 s and devices would drop out between two scans.
-     */
-    fun minLiveWifiSec(context: Context): Int = minLiveWifiSec(wifiScanThrottled(context))
-    fun minLiveWifiSec(throttled: Boolean): Int = if (throttled) 30 else 5
-
-    /** Android's WiFi scan throttle (Developer options), on unless the user disabled it. */
-    /** Android 11+ keeps the developer toggle in the WiFi service; older versions in a global setting. */
-    fun wifiScanThrottled(context: Context): Boolean =
-        if (android.os.Build.VERSION.SDK_INT >= 30)
-            runCatching { context.getSystemService(android.net.wifi.WifiManager::class.java).isScanThrottleEnabled }.getOrDefault(true)
-        else runCatching { android.provider.Settings.Global.getInt(context.contentResolver, "wifi_scan_throttle_enabled", 1) != 0 }.getOrDefault(true)
-    // Stored as chosen (down to 5 s); [liveWifiSec] raises it to 30 s while WiFi scans are throttled.
-    fun setLiveWifiSec(context: Context, sec: Int) = setInt(context, "live_wifi_sec", sec.coerceIn(5, 180))
-    /** How long a device heard only by external hardware (ESP32 board, USB WiFi adapter) stays in the list and radar. */
-    fun liveExternalSec(context: Context): Int = int(context, "live_external_sec", 60).coerceIn(5, 180)
-    fun setLiveExternalSec(context: Context, sec: Int) = setInt(context, "live_external_sec", sec.coerceIn(5, 180))
-    /** How long a device another Sentinel sent over the mesh or the internet relay stays listed (16 min: until it's repeated). */
-    fun liveMeshSec(context: Context): Int = int(context, "live_mesh_sec", 960).coerceIn(30, 960)
-    fun setLiveMeshSec(context: Context, sec: Int) = setInt(context, "live_mesh_sec", sec.coerceIn(30, 960))
 
     /** Police aircraft from the online ADS-B feeds; off leaves only the RTL-SDR's own receiver (on by default). */
     fun aircraftOnline(context: Context): Boolean = bool(context, "aircraft_online", true)
     fun setAircraftOnline(context: Context, v: Boolean) = setBool(context, "aircraft_online", v)
-
-    /** Traces keep every sighting of a device where you were, not only where it was strongest (off by default: much more data). */
-    fun traceEveryPing(context: Context): Boolean = bool(context, "trace_every_ping", false)
-    fun setTraceEveryPing(context: Context, v: Boolean) = setBool(context, "trace_every_ping", v)
-
-    /** Words that make a WiFi network never flagged when its name contains one ("Rogers", "Bell"): carriers' home routers. */
-    fun ignoredSsidWords(context: Context): List<String> =
-        sp(context).getString("ignored_ssid_words", "").orEmpty().split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
-    fun setIgnoredSsidWords(context: Context, words: List<String>) =
-        sp(context).edit { putString("ignored_ssid_words", words.joinToString("\n")) }
-
-    /** Ready-made Ignored network names: the words popular telecoms put in their routers' default names. Off until picked. */
-    val ISP_PRESETS = linkedMapOf(
-        "Canada" to listOf("Bell", "Rogers", "Telus", "Videotron", "Helix", "Shaw", "Cogeco", "Fido", "Virgin", "Koodo",
-            "Eastlink", "Freedom", "SaskTel", "Distributel", "TekSavvy", "Ebox", "Xplore"),
-        "United States" to listOf("Xfinity", "ATT", "Spectrum", "Verizon", "Fios", "CenturyLink", "Frontier", "Cox",
-            "Optimum", "Windstream", "TMobile", "T-Mobile", "Mediacom", "Sparklight", "GFiber"))
-    /** MT7921AU adapters ("vid:pid") whose "no Bluetooth" notice was dismissed: not shown again. */
-    fun usbBtNoticeHidden(context: Context): Set<String> = sp(context).getStringSet("usb_bt_notice_hidden", emptySet()).orEmpty()
-    fun hideUsbBtNotice(context: Context, id: String) = sp(context).edit { putStringSet("usb_bt_notice_hidden", usbBtNoticeHidden(context) + id) }
-    fun ignoredSsidPresets(context: Context): Set<String> = sp(context).getStringSet("ignored_ssid_presets", emptySet()).orEmpty()
-    fun setIgnoredSsidPresets(context: Context, v: Set<String>) = sp(context).edit { putStringSet("ignored_ssid_presets", v) }
-    /** Your words plus the picked presets' ([ISP_PRESETS]). */
-    fun ignoredSsidAll(context: Context): List<String> =
-        (ignoredSsidWords(context) + ignoredSsidPresets(context).flatMap { ISP_PRESETS[it].orEmpty() }).distinct()
 
     /** Alert (sound, voice) for any aircraft circling close, not only police and government ones (off by default). */
     fun aircraftCircling(context: Context): Boolean = bool(context, "aircraft_circling", false)
@@ -575,16 +397,10 @@ object Prefs {
     fun updatePrereleases(context: Context): Boolean = bool(context, "update_prereleases", false)
     fun setUpdatePrereleases(context: Context, value: Boolean) = setBool(context, "update_prereleases", value)
     /** Whether you were asked (once) if the app may check for updates; until then it never checks on its own. */
-    fun listTipShown(context: Context): Boolean = bool(context, "list_tip_shown", false)
-    fun setListTipShown(context: Context, value: Boolean) = setBool(context, "list_tip_shown", value)
     fun updateCheckAsked(context: Context): Boolean = bool(context, "update_check_asked", false)
     fun setUpdateCheckAsked(context: Context, value: Boolean) = setBool(context, "update_check_asked", value)
     fun lastUpdateCheck(context: Context): Long = sp(context).getLong("last_update_check", 0L)
     fun setLastUpdateCheck(context: Context, value: Long) = sp(context).edit { putLong("last_update_check", value) }
-    /**
-     * Map device filter (a [com.rfsentinel.app.ui.DeviceFilter] name). Older
-     * versions had only "all devices" on/off: off becomes Flagged.
-     */
     /** Where the live map last looked; remembered only with GPS tagging on, like the other saved positions. */
     fun lastMapCenter(context: Context): Pair<Double, Double>? {
         if (!gpsTaggingEnabled(context)) return null
@@ -599,15 +415,10 @@ object Prefs {
         if (gpsTaggingEnabled(context)) putString("map_center", "$lat,$lon") else remove("map_center")
     }
 
+    /** The full screen map's filter chip (a [com.rfsentinel.app.ui.MapFilter] name). */
     fun mapFilter(context: Context): String =
         sp(context).getString("map_filter", null) ?: if (bool(context, "map_show_all", true)) "ALL" else "FLAGGED"
     fun setMapFilter(context: Context, name: String) = sp(context).edit { putString("map_filter", name) }
-
-    /** The device lists' Sort by / Group by (see ui.DeviceOrder), shared by the main screen and snapshots. */
-    fun listSort(context: Context): String? = sp(context).getString("list_sort", null)
-    fun setListSort(context: Context, name: String) = sp(context).edit { putString("list_sort", name) }
-    fun listGroup(context: Context): String? = sp(context).getString("list_group", null)
-    fun setListGroup(context: Context, name: String) = sp(context).edit { putString("list_group", name) }
 
     /** Last destinations picked (newest first, kept on this phone only). */
     fun recentDestinations(context: Context): List<com.rfsentinel.app.nav.Place> = places(context, "recent_destinations")
@@ -704,23 +515,6 @@ object Prefs {
     fun units(context: Context): String = sp(context).getString("device_units", null)
         ?: when (sp(context).getString("nav_units", null)) { "km" -> "m"; "mi" -> "ft"; else -> "auto" }
     fun setUnits(context: Context, v: String) = sp(context).edit { putString("device_units", v) }
-    /** Tracker "following you" warnings paused until this time (epoch ms). */
-    fun trackerFollowPausedUntil(context: Context): Long = sp(context).getLong("tracker_follow_paused_until", 0L)
-    fun setTrackerFollowPausedUntil(context: Context, value: Long) = sp(context).edit { putLong("tracker_follow_paused_until", value) }
-    /** Bluetooth address of the OUI-SPY board to connect to while scanning (null = none). */
-    /** The Meshtastic or MeshCore radio paired over Bluetooth for logging its nodes. */
-    fun meshRadio(context: Context): String? = sp(context).getString("mesh_radio", null)
-    fun setMeshRadio(context: Context, address: String?) = sp(context).edit { putString("mesh_radio", address) }
-
-    fun ouiSpyBoard(context: Context): String? = if (!BLUETOOTH) null else sp(context).getString("ouispy_board", null)
-    fun setOuiSpyBoard(context: Context, address: String?) = sp(context).edit {
-        if (address == null) remove("ouispy_board") else putString("ouispy_board", address)
-    }
-    /** The channels USB WiFi adapters hop (Settings › External hardware). The phone's own WiFi always lists every band. */
-    enum class WifiBand { ALL, MOSTLY_LOW, LOW, HIGH }
-    fun wifiBand(context: Context): WifiBand =
-        runCatching { WifiBand.valueOf(sp(context).getString("wifi_band", null)!!) }.getOrDefault(WifiBand.ALL)
-    fun setWifiBand(context: Context, band: WifiBand) = sp(context).edit { putString("wifi_band", band.name) }
 
     /** Whether the screen stays on while an RF Sentinel screen is open. */
     enum class ScreenMode { ALWAYS_ON, ON_WHILE_CHARGING, NORMAL }
@@ -730,37 +524,9 @@ object Prefs {
     /** When the US & Canada plate readers were last downloaded from DeFlock (0 = never). */
     fun deflockUpdated(context: Context): Long = sp(context).getLong("deflock_updated", 0L)
     fun setDeflockUpdated(context: Context, time: Long) = sp(context).edit { putLong("deflock_updated", time) }
-    /** Have the OUI-SPY board relay every network and Bluetooth device it hears (its Wardrive engine). */
-    fun ouiSpyRelayAll(context: Context): Boolean = bool(context, "ouispy_relay_all", true)
-    fun setOuiSpyRelayAll(context: Context, value: Boolean) = setBool(context, "ouispy_relay_all", value)
-    /** The OUI-SPY detection engines to switch on (all by default; Flock off where there are no Flock cameras). */
-    fun ouiSpyEngines(context: Context): List<Int> {
-        val off = sp(context).getStringSet("ouispy_engines_off", emptySet()).orEmpty()
-        return com.rfsentinel.app.esp.OuiSpyBleProtocol.ENGINES.filter { it.toString() !in off }
-    }
-    fun setOuiSpyEngines(context: Context, on: List<Int>) = sp(context).edit {
-        putStringSet("ouispy_engines_off", com.rfsentinel.app.esp.OuiSpyBleProtocol.ENGINES.filter { it !in on }.map { it.toString() }.toSet())
-    }
-    /** Keep the phone's own Bluetooth scan running while the OUI-SPY board is live (off: the board scans alone). */
-    fun ouiSpyPhoneBle(context: Context): Boolean = bool(context, "ouispy_phone_ble", true)
-    fun setOuiSpyPhoneBle(context: Context, value: Boolean) = setBool(context, "ouispy_phone_ble", value)
     /** Two- or three-word spoken alerts ("Body cam", "Speed camera, 50") instead of full labels. */
     fun shortVoice(context: Context): Boolean = bool(context, "short_voice", false)
     fun setShortVoice(context: Context, value: Boolean) = setBool(context, "short_voice", value)
-    /** A WiFi alert also says the network's name ("Police car, network Fleet 12"). */
-    fun voiceSsid(context: Context): Boolean = WIFI && bool(context, "voice_ssid", false)
-    fun setVoiceSsid(context: Context, value: Boolean) = setBool(context, "voice_ssid", value)
-
-    /** Leave Apple Find My tags (AirTags and compatible) out of the Trackers category. */
-    /** Keep the WiFi network names devices around you ask for (USB WiFi adapter / ESP32 Marauder). */
-    fun recordProbes(context: Context): Boolean = WIFI && bool(context, "record_probes", false)
-    fun setRecordProbes(context: Context, value: Boolean) = sp(context).edit().putBoolean("record_probes", value).apply()
-
-    fun excludeAirTags(context: Context): Boolean = bool(context, "exclude_airtags", false)
-    fun setExcludeAirTags(context: Context, value: Boolean) {
-        setBool(context, "exclude_airtags", value)
-        com.rfsentinel.app.ui.DeviceFilter.excludeAirTags = value
-    }
 
     /** Alert each time the phone switches to another serving cell tower (off by default: frequent while driving). */
     fun cellChangeAlerts(context: Context): Boolean = CELL_NETWORK && bool(context, "cell_change_alerts", false)
@@ -780,39 +546,23 @@ object Prefs {
     fun showKnownAlpr(context: Context): Boolean = bool(context, "show_known_alpr", true)
     fun setShowKnownAlpr(context: Context, value: Boolean) = setBool(context, "show_known_alpr", value)
 
-    /** Start scanning when the phone connects to the car (chosen Bluetooth devices, or Android Auto). */
+    /** Start scanning when the phone connects to Android Auto. */
     fun carAutoStart(context: Context): Boolean = bool(context, "car_auto_start", false)
     fun setCarAutoStart(context: Context, value: Boolean) = setBool(context, "car_auto_start", value)
-    /** Bluetooth addresses of the user's car(s). */
-    fun carDevices(context: Context): Set<String> = sp(context).getStringSet("car_devices", emptySet()) ?: emptySet()
-    fun setCarDevices(context: Context, value: Set<String>) = sp(context).edit { putStringSet("car_devices", value) }
     /** True while the running scan was started by the car (so leaving the car may stop it). */
     fun startedByCar(context: Context): Boolean = bool(context, "started_by_car", false)
     fun setStartedByCar(context: Context, value: Boolean) = setBool(context, "started_by_car", value)
-    /** Record a trace while in the car (chosen Bluetooth devices, or Android Auto). */
+    /** Record a trace while connected to Android Auto. */
     fun carAutoRecord(context: Context): Boolean = bool(context, "car_auto_record", false)
     fun setCarAutoRecord(context: Context, value: Boolean) = setBool(context, "car_auto_record", value)
-    /** Start the chosen music app playing when the phone connects to the car's Bluetooth ([carMusicApp]). */
-    fun carMusic(context: Context): Boolean = bool(context, "car_music", false)
-    fun setCarMusic(context: Context, value: Boolean) = setBool(context, "car_music", value)
-    /** The music app's package name, or null before one is chosen. */
-    fun carMusicApp(context: Context): String? = sp(context).getString("car_music_app", null)
-    fun setCarMusicApp(context: Context, value: String?) = sp(context).edit { putString("car_music_app", value) }
     /** True while the trace being recorded was started by the car (so leaving the car saves it). */
     fun recordingByCar(context: Context): Boolean = bool(context, "recording_by_car", false)
     fun setRecordingByCar(context: Context, value: Boolean) = setBool(context, "recording_by_car", value)
 
     /** Floating threat bubble over other apps while scanning. */
-    /** Floating mini map with the devices around you, drawn over other apps while scanning. */
+    /** Floating mini map with the cameras around you, drawn over other apps while scanning. */
     fun floatingMap(context: Context): Boolean = bool(context, "floating_map", false)
     fun setFloatingMap(context: Context, value: Boolean) = setBool(context, "floating_map", value)
-
-    /** Radar-detector mode: after a device alert, keep beeping faster as its signal gets stronger. */
-    fun radarBeep(context: Context): Boolean = bool(context, "radar_beep", false)
-    fun setRadarBeep(context: Context, value: Boolean) = setBool(context, "radar_beep", value)
-    /** A device a USB WiFi adapter stops hearing stops alerting and beeping right away, without waiting for a phone scan. */
-    fun usbQuickClear(context: Context): Boolean = bool(context, "usb_quick_clear", true)
-    fun setUsbQuickClear(context: Context, value: Boolean) = setBool(context, "usb_quick_clear", value)
 
     /** Radar-detector sound style: Ka / K / X style tones, startup sweep, "GPS connected", short voice. */
     fun detectorSound(context: Context): Boolean = bool(context, "detector_sound", false)
@@ -877,18 +627,6 @@ object Prefs {
     fun networkSdr(context: Context) = str(context, "network_sdr")
     fun setNetworkSdr(context: Context, v: String) = setStr(context, "network_sdr", v)
     /** The user's own bands, one "start-end MHz label" per line. */
-    /** Sentinel Link: what linked Sentinels hear is saved in this phone's History too. */
-    fun saveLinked(context: Context) = bool(context, "save_linked", true)
-    fun setSaveLinked(context: Context, v: Boolean) = setBool(context, "save_linked", v)
-    /** Each logged match also goes to TAK as a CoT marker ([com.rfsentinel.app.link.TakCot]), off by default. */
-    fun takOn(context: Context) = bool(context, "tak_on", false)
-    fun setTakOn(context: Context, v: Boolean) = setBool(context, "tak_on", v)
-    /** "host:port" for TAK, TAK's own multicast by default. */
-    fun takTarget(context: Context) = str(context, "tak_target").ifBlank { com.rfsentinel.app.link.TakCot.DEFAULT_TARGET }
-    fun setTakTarget(context: Context, v: String) = setStr(context, "tak_target", v.trim())
-    /** Linked phones with a USB WiFi adapter each visit part of the channels ([com.rfsentinel.app.usb.UsbWifi.linkSplit]). */
-    fun linkWifiShare(context: Context) = WIFI && bool(context, "link_wifi_share", false)
-    fun setLinkWifiShare(context: Context, v: Boolean) = setBool(context, "link_wifi_share", v)
     fun radioCustomBands(context: Context) = str(context, "radio_custom_bands")
     fun setRadioCustomBands(context: Context, v: String) = setStr(context, "radio_custom_bands", v)
     /** Ranges never to report, one "start-end MHz" per line (e.g. a business band). */
@@ -918,9 +656,9 @@ object Prefs {
     /** The SDR's radio-activity sweep: on by default, unless ADS-B or P25 was switched on when they replaced it. */
     fun sdrSweep(context: Context): Boolean = bool(context, "sdr_sweep", !sdrAdsb(context) && !bool(context, "sdr_p25", false))
     fun setSdrSweep(context: Context, v: Boolean) = setBool(context, "sdr_sweep", v)
-    /** The SDR follows a P25 control channel: on by default where P25 is used (the United States or Canada region picked). */
+    /** The SDR follows a P25 control channel: on by default where P25 is used (the phone's region is the United States or Canada). */
     fun sdrP25(context: Context): Boolean = bool(context, "sdr_p25",
-        com.rfsentinel.app.oui.OuiWatchlist.getEnabledPresets(context).any { it == "us" || it == "canada" })
+        java.util.Locale.getDefault().country.uppercase(java.util.Locale.ROOT) in setOf("US", "CA"))
     fun setSdrP25(context: Context, v: Boolean) { keepSdrSweep(context); setBool(context, "sdr_p25", v) }
     /** The SDR decodes pager messages (off by default); they stay in memory ([com.rfsentinel.app.sdr.PagerLog]). */
     fun sdrPager(context: Context): Boolean = bool(context, "sdr_pager", false)
@@ -1060,27 +798,7 @@ object Prefs {
     fun radioReferenceOn(context: Context): Boolean = bool(context, "radio_reference_on", false)
     fun setRadioReferenceOn(context: Context, v: Boolean) = setBool(context, "radio_reference_on", v)
 
-    // ---- Live export (Settings > Data) ----
-
-    /** Keep a live copy of matches, devices and radio hits in a folder other apps can read (off by default). */
-    fun liveExport(context: Context): Boolean = bool(context, "live_export", false)
-    fun setLiveExport(context: Context, v: Boolean) = setBool(context, "live_export", v)
-    /** The folder picked for it (a storage-access tree URI). */
-    fun liveExportTree(context: Context): String? = sp(context).getString("live_export_tree", null)
-    fun setLiveExportTree(context: Context, v: String?) = sp(context).edit { putString("live_export_tree", v) }
-
-    /** ALFA AWUS036ACS / RTL8811AU-8821AU: also hop 5 GHz (experimental, off by default). */
-    fun rtl8821au5g(context: Context): Boolean = bool(context, "rtl8821au_5g", false)
-    /** The USB adapter's own light (only adapters whose light the app can drive: RTL8811AU / 8821AU): on by default. */
-    fun usbAdapterLight(context: Context): Boolean = bool(context, "usb_adapter_light", true)
-    fun setUsbAdapterLight(context: Context, value: Boolean) = setBool(context, "usb_adapter_light", value)
-    /** Settings › Log everything the USB WiFi adapter hears. Off by default. */
-    fun usbWifiLogAll(context: Context): Boolean = WIFI && bool(context, "usb_wifi_log_all", false)
-    fun setUsbWifiLogAll(context: Context, v: Boolean) = setBool(context, "usb_wifi_log_all", v)
-    /** Scan Bluetooth with a USB adapter's Bluetooth part (dongle or combo adapter). */
-    fun usbBluetooth(context: Context): Boolean = BLUETOOTH && bool(context, "usb_bluetooth", true)
-    fun setUsbBluetooth(context: Context, value: Boolean) = setBool(context, "usb_bluetooth", value)
-    /** The USB ID of the adapter picked for [kind] ("wifi", "bt", "sdr"), null for Auto ([com.rfsentinel.app.usb.UsbPick]). */
+    /** The USB ID of the SDR picked for [kind] ("sdr"), null for Auto ([com.rfsentinel.app.usb.UsbPick]). */
     fun usbPick(context: Context, kind: String): String? = sp(context).getString("usb_pick_$kind", null)
     /** Its name, shown while it's unplugged. */
     fun usbPickName(context: Context, kind: String): String? = sp(context).getString("usb_pick_name_$kind", null)
@@ -1088,11 +806,6 @@ object Prefs {
         if (id == null) { remove("usb_pick_$kind"); remove("usb_pick_name_$kind") }
         else { putString("usb_pick_$kind", id); putString("usb_pick_name_$kind", name) }
     }
-    fun setRtl8821au5g(context: Context, value: Boolean) = setBool(context, "rtl8821au_5g", value)
-
-    /** Hide trusted (whitelisted) devices from the live list and radar (off by default). */
-    fun hideWhitelisted(context: Context): Boolean = bool(context, "hide_whitelisted", false)
-    fun setHideWhitelisted(context: Context, value: Boolean) = setBool(context, "hide_whitelisted", value)
 
     fun threatBubble(context: Context): Boolean = bool(context, "threat_bubble", false)
     fun setThreatBubble(context: Context, value: Boolean) = setBool(context, "threat_bubble", value)
@@ -1103,57 +816,18 @@ object Prefs {
     fun autoRecordTrace(context: Context): Boolean = bool(context, "auto_record_trace", false)
     fun setAutoRecordTrace(context: Context, value: Boolean) = setBool(context, "auto_record_trace", value)
 
+    /** Tire sensors (RTL-SDR): how long and how far a car must move with you to warn. */
     fun followMinMinutes(context: Context): Int = int(context, "follow_min_minutes", 10)
-    fun setFollowMinMinutes(context: Context, value: Int) = setInt(context, "follow_min_minutes", value)
-
     fun followMinMeters(context: Context): Int = int(context, "follow_min_meters", 800)
-    fun setFollowMinMeters(context: Context, value: Int) = setInt(context, "follow_min_meters", value)
 
     // ---- Data -----------------------------------------------------------------
 
-    /** Days to keep logged matches and device history; 0 = forever. */
+    /** Days to keep logged matches; 0 = forever. */
     fun retentionDays(context: Context): Int = int(context, "retention_days", 90)
     fun setRetentionDays(context: Context, value: Int) = setInt(context, "retention_days", value)
 
     fun onboardingDone(context: Context): Boolean = bool(context, "setup_wizard_done", false)
     fun setOnboardingDone(context: Context) = setBool(context, "setup_wizard_done", true)
-
-    /** Settings › Radar: north at the top instead of the way you face. */
-    fun radarNorthUp(context: Context): Boolean = bool(context, "radar_north_up", false)
-    fun setRadarNorthUp(context: Context, value: Boolean) = setBool(context, "radar_north_up", value)
-    /** Settings › Radar: dots without a known direction turn with north instead of staying put on screen. */
-    fun radarSpinDots(context: Context): Boolean = bool(context, "radar_spin_dots", false)
-    fun setRadarSpinDots(context: Context, value: Boolean) = setBool(context, "radar_spin_dots", value)
-    fun radarNames(context: Context): Boolean = bool(context, "radar_names", true)
-    fun setRadarNames(context: Context, value: Boolean) = setBool(context, "radar_names", value)
-    fun radarSweepLine(context: Context): Boolean = bool(context, "radar_sweep_line", true)
-    fun setRadarSweepLine(context: Context, value: Boolean) = setBool(context, "radar_sweep_line", value)
-
-    fun radarView(context: Context): Boolean = bool(context, "radar_view", false)
-    fun setRadarView(context: Context, value: Boolean) = setBool(context, "radar_view", value)
-
-    /** The main screen's views, any mix of "map", "radar" and "list", shown in that order; older installs only knew list / radar. */
-    /** ESMER-TRAFFIC2 has no radar view (there's nothing to scan for): never shown, the map instead. */
-    const val RADAR_VIEW = false
-
-    fun viewPanes(context: Context): Set<String> =
-        (sp(context).getString("view_panes", null)?.split(',')?.filter { it in PANES }?.toSet()?.takeIf { it.isNotEmpty() }
-            ?: if (radarView(context)) setOf("radar") else setOf("list"))
-            .let { p -> if (RADAR_VIEW) p else (p - "radar").ifEmpty { setOf("map") } }
-
-    /** ESMER-TRAFFIC2's home screen is always the map: no list / map buttons, no filter chips. */
-    const val MAP_ONLY = true
-    fun setViewPanes(context: Context, value: Set<String>) {
-        val panes = PANES.filter { it in value }.ifEmpty { listOf("list") }
-        sp(context).edit().putString("view_panes", panes.joinToString(",")).apply()
-        setRadarView(context, panes == listOf("radar"))
-    }
-    val PANES = listOf("map", "radar", "list")
-
-    /** Each view's share of the screen when several show together (dragging a handle moves it). */
-    fun paneWeight(context: Context, pane: String): Float =
-        sp(context).getFloat("pane_weight_$pane", if (pane == "list") 1.2f else 1f).coerceIn(0.1f, 10f)
-    fun setPaneWeight(context: Context, pane: String, value: Float) = sp(context).edit().putFloat("pane_weight_$pane", value).apply()
 
     /** 3D driving view: heading up, tilted in perspective, your position low on screen (map button, third step). */
     fun map3d(context: Context): Boolean = bool(context, "map_3d", false)

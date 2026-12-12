@@ -121,90 +121,16 @@
                 android:id="@+id/categoryContainer"
                 android:orientation="vertical" />
 
-            <TextView android:id="@+id/presetLabel" style="@style/SettingsLabel" android:text="Watchlist presets" />
-
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetGlobal" android:text="Global" />
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetCanada" android:text="Canada" />
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetUs" android:text="United States" />
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetFrance" android:text="France" />
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetUk" android:text="United Kingdom" />
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetPortugal" android:text="Portugal" />
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetGermany" android:text="Germany" />
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetSpain" android:text="Spain" />
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetItaly" android:text="Italy" />
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetNetherlands" android:text="Netherlands" />
-            <CheckBox style="@style/SettingsControl" android:id="@+id/presetSweden" android:text="Sweden" />
         </LinearLayout>
 
         <!-- ================= Scanning ================= -->
         <TextView android:id="@+id/headerScanning" style="@style/SettingsHeader" android:text="Scanning" />
         <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionScanning" android:orientation="vertical">
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/bleSwitch"
-                android:text="Bluetooth scanning" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/wifiSwitch"
-                android:text="WiFi scanning" />
-
-            <TextView android:id="@+id/scanModeLabel" style="@style/SettingsLabel" android:text="Bluetooth scan intensity" />
-
-            <RadioGroup
-                style="@style/SettingsControl"
-                android:id="@+id/scanModeGroup">
-
-                <RadioButton style="@style/SettingsControl" android:id="@+id/scanModeLowLatency" android:text="Maximum" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/scanModeBalanced" android:text="Balanced" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/scanModeLowPower" android:text="Battery saver" />
-            </RadioGroup>
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/bleEaseSwitch"
-                android:text="Ease off for Bluetooth audio" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/blePassiveSwitch"
-                android:text="Listen-only Bluetooth scan" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/bleScreenOffAllSwitch"
-                android:text="Hear every Bluetooth device with the screen off" />
-
-            <TextView android:id="@+id/intervalLabel" style="@style/SettingsLabel" android:text="WiFi scan interval" />
-
-            <EditText
-                style="@style/SettingsControl"
-                android:id="@+id/intervalInput"
-                android:hint="30"
-                android:importantForAutofill="no"
-                android:inputType="number" />
-
-            <TextView
-                android:id="@+id/wifiThrottleText"
-                style="@style/SettingsLabel"
-                android:paddingTop="2dp"
-                android:textSize="@dimen/text_caption" />
-
-            <Button
-                android:id="@+id/wifiThrottleButton"
-                style="@style/SettingsTextButton"
-                android:text="Open Developer options" />
-
             <Button
                 android:id="@+id/batteryButton"
                 style="@style/SettingsTextButton"
                 android:text="Allow background scanning" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/hideTrustedSwitch"
-                android:text="Hide trusted devices" />
         </LinearLayout>
 
         <!-- ================= Auto-start ================= -->
@@ -231,242 +157,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Record a trace in the car" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/carMusicSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Play music in the car" />
-
-            <TextView
-                android:id="@+id/carDevicesText"
-                style="@style/SettingsLabel"
-                android:paddingTop="2dp"
-                android:textSize="@dimen/text_caption" />
-
-            <Button
-                android:id="@+id/carDevicesButton"
-                style="@style/SettingsTextButton"
-                android:text="Choose your car's Bluetooth" />
-
-            <Button
-                android:id="@+id/carMusicButton"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Choose music app" />
-        </LinearLayout>
-
-        <!-- ================= Trackers & followers ================= -->
-        <TextView android:id="@+id/headerFollow" style="@style/SettingsHeader" android:text="Trackers &amp; followers" />
-        <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionFollow" android:orientation="vertical">
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/followSwitch"
-                android:text="Warn when a device moves with me" />
-
-            <LinearLayout
-                style="@style/SettingsControl"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView style="@style/SettingsLabel" android:text="For at least" />
-
-                    <EditText
-                        style="@style/SettingsControl"
-                        android:id="@+id/followMinutesInput"
-                        android:importantForAutofill="no"
-                        android:inputType="number" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView style="@style/SettingsLabel" android:text="Over" />
-
-                    <EditText
-                        style="@style/SettingsControl"
-                        android:id="@+id/followMetersInput"
-                        android:importantForAutofill="no"
-                        android:inputType="number" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/placeWatchSwitch"
-                android:text="Watch this place" />
-
-            <LinearLayout
-                style="@style/SettingsControl"
-                android:id="@+id/placeWatchOptions"
-                android:orientation="vertical">
-
-                <LinearLayout
-                    style="@style/SettingsControl"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView style="@style/SettingsLabel" android:text="Learn for" />
-
-                        <EditText
-                            style="@style/SettingsControl"
-                            android:id="@+id/placeLearnInput"
-                            android:importantForAutofill="no"
-                            android:inputType="number" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView style="@style/SettingsLabel" android:text="Signal from" />
-
-                        <EditText
-                            style="@style/SettingsControl"
-                            android:id="@+id/placeRssiInput"
-                            android:importantForAutofill="no"
-                            android:inputType="numberSigned" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <LinearLayout
-                    style="@style/SettingsControl"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView style="@style/SettingsLabel" android:text="New: twice within" />
-
-                        <EditText
-                            style="@style/SettingsControl"
-                            android:id="@+id/placeNewInput"
-                            android:importantForAutofill="no"
-                            android:inputType="number" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView style="@style/SettingsLabel" android:text="Gone after" />
-
-                        <EditText
-                            style="@style/SettingsControl"
-                            android:id="@+id/placeGoneInput"
-                            android:importantForAutofill="no"
-                            android:inputType="number" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <LinearLayout
-                    style="@style/SettingsControl"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView style="@style/SettingsLabel" android:text="Back within" />
-
-                        <EditText
-                            style="@style/SettingsControl"
-                            android:id="@+id/placeBackInput"
-                            android:importantForAutofill="no"
-                            android:inputType="number" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView style="@style/SettingsLabel" android:text="Pause beyond" />
-
-                        <EditText
-                            style="@style/SettingsControl"
-                            android:id="@+id/placeRadiusInput"
-                            android:importantForAutofill="no"
-                            android:inputType="number" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <LinearLayout
-                    style="@style/SettingsControl"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView style="@style/SettingsLabel" android:text="Moving: a jump of" />
-
-                        <EditText
-                            style="@style/SettingsControl"
-                            android:id="@+id/placeJumpInput"
-                            android:importantForAutofill="no"
-                            android:inputType="number" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView style="@style/SettingsLabel" android:text="Moving after" />
-
-                        <EditText
-                            style="@style/SettingsControl"
-                            android:id="@+id/placeJumpsInput"
-                            android:importantForAutofill="no"
-                            android:inputType="number" />
-                    </LinearLayout>
-                </LinearLayout>
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/trackerIgnoreText"
-                style="@style/SettingsLabel"
-                android:paddingTop="4dp"
-                android:textSize="@dimen/text_caption" />
-
-            <Button
-                android:id="@+id/trackerIgnoreButton"
-                style="@style/SettingsTextButton"
-                android:text="Clear ignored trackers" />
         </LinearLayout>
 
         <TextView android:id="@+id/headerCameras" style="@style/SettingsHeader" android:text="Known cameras" />
@@ -592,15 +282,6 @@
                 <RadioButton style="@style/SettingsControl" android:id="@+id/thresholdStrong" android:text="Strong only" />
             </RadioGroup>
 
-            <TextView android:id="@+id/dedupeLabel" style="@style/SettingsLabel" android:text="Re-alert the same device after" />
-
-            <EditText
-                style="@style/SettingsControl"
-                android:id="@+id/dedupeInput"
-                android:hint="5"
-                android:importantForAutofill="no"
-                android:inputType="number" />
-
             <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"
                 android:id="@+id/soundSwitch"
@@ -629,11 +310,6 @@
                 style="@style/SettingsControl"
                 android:id="@+id/carMessagesSwitch"
                 android:text="Alerts on the Android Auto screen" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/radarBeepSwitch"
-                android:text="Radar-detector beeps" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"
@@ -683,11 +359,6 @@
                 style="@style/SettingsControl"
                 android:id="@+id/shortVoiceSwitch"
                 android:text="Short spoken alerts" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/voiceSsidSwitch"
-                android:text="Say the network name" />
 
             <TextView style="@style/SettingsLabel" android:text="Voice speed" />
 
@@ -836,45 +507,6 @@
                 android:text="Show cell towers" />
         </LinearLayout>
 
-        <!-- ================= Radar ================= -->
-        <TextView android:id="@+id/headerRadar" style="@style/SettingsHeader" android:text="Radar" />
-        <LinearLayout android:id="@+id/sectionRadar" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
-
-            <TextView android:id="@+id/radarTopLabel" style="@style/SettingsLabel" android:text="Top of the radar" />
-
-            <RadioGroup
-                android:id="@+id/radarTopGroup"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <RadioButton android:id="@+id/radarTopFacing" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="The way you face" />
-                <RadioButton android:id="@+id/radarTopNorth" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="North" />
-            </RadioGroup>
-
-            <TextView android:id="@+id/radarDotsLabel" style="@style/SettingsLabel" android:text="Dots without a direction" />
-
-            <RadioGroup
-                android:id="@+id/radarDotsGroup"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <RadioButton android:id="@+id/radarDotsFixed" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Stay in place" />
-                <RadioButton android:id="@+id/radarDotsNorth" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Turn with north" />
-            </RadioGroup>
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/radarNamesSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Names beside alerts" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/radarSweepSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Sweep line" />
-        </LinearLayout>
-
         <!-- ================= Navigation ================= -->
         <TextView android:id="@+id/headerNav" style="@style/SettingsHeader" android:text="Navigation" />
         <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionNav" android:orientation="vertical" />
@@ -889,26 +521,9 @@
                 android:text="Record a trace whenever scanning starts" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/traceEveryPingSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Log every sighting in traces" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
                 style="@style/SettingsControl"
                 android:id="@+id/gpsSwitch"
                 android:text="Save GPS position with matches" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/pinpointSwitch"
-                android:text="Pinpoint flagged devices on the map" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/pinpointAlertsSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Pinpoint alerts only" />
 
             <LinearLayout
                 style="@style/SettingsControl"
@@ -921,192 +536,24 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- ================= External hardware ================= -->
-        <TextView android:id="@+id/headerHardware" style="@style/SettingsHeader" android:text="External hardware" />
-        <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionHardware" android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/espStatusText"
-                style="@style/SettingsLabel"
-                android:paddingTop="6dp" />
-
-            <TextView
-                android:id="@+id/usbWifiText"
-                style="@style/SettingsLabel"
-                android:paddingTop="6dp" />
-
-            <TextView
-                android:id="@+id/usbBtText"
-                style="@style/SettingsLabel"
-                android:paddingTop="6dp" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/usbBtSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Scan Bluetooth with a USB adapter" />
-
-            <Button
-                android:id="@+id/usbWifiLogButton"
-                style="@style/SettingsTextButton"
-                android:text="Export a hardware log" />
-
-            <Button
-                android:id="@+id/allLogsButton"
-                style="@style/SettingsTextButton"
-                android:text="Export all hardware logs" />
-
-            <TextView
-                android:id="@+id/pcapText"
-                style="@style/SettingsLabel"
-                android:paddingTop="6dp"
-                android:text="Record what the USB WiFi adapter or V2X board hears, for Wireshark" />
-
-            <LinearLayout
-                style="@style/SettingsControl"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/pcapButton"
-                    style="@style/SettingsTextButton"
-                    android:text="Record frames" />
-
-                <Button
-                    android:id="@+id/pcapShareButton"
-                    style="@style/SettingsTextButton"
-                    android:visibility="gone"
-                    android:text="Share last recording" />
-            </LinearLayout>
+        <!-- ================= RTL-SDR radio (filled in by SettingsActivity.setupRadioSection) ================= -->
+        <TextView android:id="@+id/headerRadio" style="@style/SettingsHeader" android:text="RTL-SDR radio" />
+        <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionRadio" android:orientation="vertical">
 
             <TextView
                 android:id="@+id/sdrStatusText"
                 style="@style/SettingsLabel"
                 android:paddingTop="6dp" />
 
-            <TextView
-                android:id="@+id/ouiSpyText"
-                style="@style/SettingsLabel"
-                android:paddingTop="6dp" />
-
             <Button
-                android:id="@+id/ouiSpyButton"
+                android:id="@+id/allLogsButton"
                 style="@style/SettingsTextButton"
-                android:text="Pair OUI-SPY board" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/ouiSpyRelaySwitch"
-                android:text="OUI-SPY: relay everything" />
-
-            <Button
-                android:id="@+id/ouiSpyEnginesButton"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="OUI-SPY engines" />
-
-            <TextView
-                android:id="@+id/meshRadioText"
-                style="@style/SettingsLabel"
-                android:paddingTop="6dp" />
-
-            <Button
-                android:id="@+id/meshRadioButton"
-                style="@style/SettingsTextButton"
-                android:text="Pair mesh radio" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/ouiSpyPhoneBleSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Phone Bluetooth scan with OUI-SPY" />
-
-            <TextView android:id="@+id/wifiBandLabel" style="@style/SettingsLabel" android:text="USB WiFi bands" />
-
-            <RadioGroup
-                android:id="@+id/wifiBandGroup"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <RadioButton android:id="@+id/wifiBandAll" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="All bands" />
-                <RadioButton android:id="@+id/wifiBandMostlyLow" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Mostly 2.4 GHz" />
-                <RadioButton android:id="@+id/wifiBandLow" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="2.4 GHz only" />
-                <RadioButton android:id="@+id/wifiBandHigh" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="5 and 6 GHz only" />
-            </RadioGroup>
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/usbQuickClearSwitch"
-                android:text="USB WiFi: end alerts out of range" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/rtl5gSwitch"
-                android:text="AWUS036ACS: also scan 5 GHz" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/usbLightSwitch"
-                android:text="AWUS036ACS: light blinks with traffic" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/usbLogAllSwitch"
-                android:text="Log everything the USB WiFi adapter hears" />
-        </LinearLayout>
-
-        <!-- ================= RTL-SDR radio (filled in by SettingsActivity.setupRadioSection) ================= -->
-        <TextView android:id="@+id/headerRadio" style="@style/SettingsHeader" android:text="RTL-SDR radio" />
-        <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionRadio" android:orientation="vertical" />
-
-        <!-- ================= Sentinel Link ================= -->
-        <TextView android:id="@+id/headerLink" style="@style/SettingsHeader" android:text="Sentinel Link" />
-        <LinearLayout android:id="@+id/sectionLink" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/linkStatusText"
-                style="@style/SettingsLabel"
-                android:paddingTop="6dp" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/linkSaveSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Save what linked Sentinels hear" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/linkWifiShareSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Share WiFi channels with linked phones" />
-
-            <Button
-                android:id="@+id/linkButton"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Open Sentinel Link" />
+                android:text="Export the RTL-SDR log" />
         </LinearLayout>
 
         <!-- ================= Data ================= -->
         <TextView android:id="@+id/headerData" style="@style/SettingsHeader" android:text="Data" />
         <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionData" android:orientation="vertical">
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/liveExportSwitch"
-                android:text="Live export for other mapping apps" />
-
-            <Button
-                android:id="@+id/liveExportFolderButton"
-                style="@style/SettingsTextButton"
-                android:text="Choose folder" />
-
-            <TextView
-                android:id="@+id/liveExportText"
-                style="@style/SettingsLabel"
-                android:paddingTop="0dp"
-                android:textSize="@dimen/text_caption" />
 
             <TextView android:id="@+id/retentionLabel" style="@style/SettingsLabel" android:text="Keep history for" />
 
@@ -1116,12 +563,6 @@
                 android:hint="90"
                 android:importantForAutofill="no"
                 android:inputType="number" />
-
-            <Button
-                android:id="@+id/importHistoryButton"
-                style="@style/SettingsOutlinedButton"
-                android:layout_marginTop="8dp"
-                android:text="Import device history from a file" />
 
             <Button
                 android:id="@+id/backupSettingsButton"
@@ -1138,12 +579,7 @@
                 android:id="@+id/exportAllButton"
                 style="@style/SettingsOutlinedButton"
                 android:layout_marginTop="8dp"
-                android:text="Export all devices" />
-
-            <Button
-                android:id="@+id/forgetHistoryButton"
-                style="@style/SettingsTextButton"
-                android:text="Forget device history" />
+                android:text="Export match history" />
 
             <Button
                 android:id="@+id/clearLogButton"
@@ -1154,26 +590,6 @@
         <!-- ================= Lists, tools & about ================= -->
         <TextView android:id="@+id/headerMore" style="@style/SettingsHeader" android:text="Lists, tools &amp; about" />
         <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionMore" android:orientation="vertical">
-
-            <Button
-                android:id="@+id/openWatchlistButton"
-                style="@style/SettingsOutlinedButton"
-                android:layout_marginTop="8dp"
-                android:text="Watchlist &amp; rules" />
-
-            <Button
-                android:id="@+id/openWhitelistButton"
-                style="@style/SettingsOutlinedButton"
-                android:layout_marginTop="8dp"
-                android:text="Whitelist" />
-
-            <Button
-                android:id="@+id/ignoredSsidsButton"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Ignored network names" />
 
             <Button
                 android:id="@+id/aboutButton"

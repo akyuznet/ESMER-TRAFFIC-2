@@ -6,8 +6,8 @@ import java.util.TimeZone
 import java.util.Locale
 
 /**
- * Safe text for exported files. Device names and WiFi SSIDs are chosen by
- * whoever owns the device, so exports must treat them as hostile input.
+ * Safe text for exported files. Labels come from map data, Waze reports and older
+ * versions' device names, so exports treat them as hostile input.
  */
 object ExportText {
 
@@ -21,9 +21,6 @@ object ExportText {
 
     /** Characters that make a spreadsheet treat a cell as a formula (CSV/formula injection). */
     private val FORMULA_START = charArrayOf('=', '+', '-', '@', '\t', '\r')
-
-    /** A field as it was before [csv] protected it. */
-    internal fun unprotect(s: String) = if (s.length > 1 && s[0] == '\'' && s[1] in FORMULA_START) s.substring(1) else s
 
     /**
      * A quoted CSV field (RFC 4180). A value that a spreadsheet would run as a

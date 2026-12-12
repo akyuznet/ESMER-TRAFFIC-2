@@ -41,6 +41,19 @@ class MapActivity : AppCompatActivity() {
             }
         }
 
+        /**
+         * Opens the map on a logged Waze report or police aircraft (logged as "WAZE <id>" / "AIR <address>"):
+         * where it is now while the feed still has it, else where it was logged. False for anything else.
+         */
+        fun openLogged(activity: android.app.Activity, mac: String, lat: Double?, lon: Double?): Boolean {
+            val key = mac.takeIf { ' ' in it }?.let { it.substringBefore(' ').lowercase() + ":" + it.substringAfter(' ') } ?: return false
+            val intent = onlineIntent(activity, key, lat, lon) ?: return false
+            if (lat == null && !onlineIsLive(key)) android.widget.Toast.makeText(activity,
+                "Its position wasn't saved (GPS tagging off) and it's no longer current", android.widget.Toast.LENGTH_LONG).show()
+            else activity.startActivity(intent)
+            return true
+        }
+
         /** Whether what [key] is about is still in the live feed (an aircraft in range, a current Waze report). */
         fun onlineIsLive(key: String): Boolean = when (key.substringBefore(':')) {
             "air" -> com.rfsentinel.app.online.PoliceAircraft.current(key.substringAfter(':')) != null

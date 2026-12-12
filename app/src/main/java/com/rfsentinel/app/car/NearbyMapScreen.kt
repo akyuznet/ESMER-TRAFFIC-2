@@ -7,29 +7,21 @@ import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import com.rfsentinel.app.alpr.AlprStore
 import com.rfsentinel.app.alpr.KnownCameras
-import com.rfsentinel.app.service.DeviceRegistry
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
  * Android Auto: the closest known plate, speed and red-light cameras (OpenStreetMap, downloaded on
- * the phone) and the drones broadcasting a Remote ID position, on the car's own
- * map with distances. The car host draws the map; we only supply places.
+ * the phone) on the car's own map with distances. The car host draws the map; we only supply places.
  */
-class NearbyMapScreen(
-    carContext: CarContext,
-    /** Opened from the devices map: its "Devices" button goes back instead of stacking another. */
-    private val fromDevicesMap: Boolean = false
-) : LiveScreen(carContext, periodMs = 5_000L, preciseLocation = true) {
+class NearbyMapScreen(carContext: CarContext) : LiveScreen(carContext, periodMs = 5_000L, preciseLocation = true) {
 
-    /** One row: a camera or a drone. */
+    /** One row: a known camera. */
     data class Item(val title: String, val detail: String, val lat: Double, val lon: Double, val distanceM: Double,
-                    val drone: Boolean, val mac: String?, val kind: com.rfsentinel.app.alpr.KnownCamera.Kind? = null,
+                    val kind: com.rfsentinel.app.alpr.KnownCamera.Kind? = null,
                     /** The known camera this row shows (opens its own view with the ignore toggle). */
-                    val camera: com.rfsentinel.app.alpr.KnownCamera? = null,
-                    /** Flagged device: its list / radar colour (category, or amber when weak). */
-                    val deviceColor: Int? = null)
+                    val camera: com.rfsentinel.app.alpr.KnownCamera? = null)
 
     override fun contentKey(): Any {
         val me = CarUi.currentLocation(carContext) ?: return "no fix"
@@ -49,26 +41,21 @@ class NearbyMapScreen(
             me == null -> "Waiting for your location..."
             items.isNotEmpty() -> null
             AlprStore.cameras.isEmpty() -> "No known cameras downloaded - on your phone: Map > menu > Download nearby cameras"
-            else -> "No known cameras or drones within ${com.rfsentinel.app.util.Units.km((SEARCH_RADIUS_M / 1000).toInt())}"
+            else -> "No known cameras within ${com.rfsentinel.app.util.Units.km((SEARCH_RADIUS_M / 1000).toInt())}"
         }
-        return mapTemplate("Cameras nearby", items.map { row(it) }, action("Devices") {
-            if (fromDevicesMap) screenManager.pop() else screenManager.push(DevicesMapScreen(carContext))
-        }, location = me, noItems = noItems)
+        return mapTemplate("Cameras nearby", items.map { row(it) }, location = me, noItems = noItems)
     }
 
     private fun row(it: Item): Row {
         val ignored = it.camera != null && com.rfsentinel.app.alpr.IgnoredCameras.contains(carContext, it.camera.osmId)
         val color = when {
-            it.drone -> CarColor.BLUE
-            it.deviceColor != null -> CarColor.createCustom(it.deviceColor, it.deviceColor)
             ignored -> CarColor.createCustom(0xFF9E9E9E.toInt(), 0xFF9E9E9E.toInt())
             it.kind != null -> cameraColor(it.kind).let { c -> CarColor.createCustom(c, c) }
             else -> CarColor.YELLOW
         }
-        val label = it.kind?.let { k -> cameraLabel(k) } ?: if (it.drone) "D" else "!"
+        val label = it.kind?.let { k -> cameraLabel(k) } ?: "!"
         return mapRow(it.title, it.detail + if (ignored) " · alerts off" else "", it.lat, it.lon, it.distanceM, color, label) {
-            if (it.mac != null) screenManager.push(DeviceDetailScreen(carContext, it.mac))
-            else if (it.camera != null) screenManager.push(PlaceFocusScreen.forCamera(carContext, it.camera))
+            if (it.camera != null) screenManager.push(PlaceFocusScreen.forCamera(carContext, it.camera))
             else screenManager.push(PlaceFocusScreen(carContext, it.title, it.detail, it.lat, it.lon, color, label))
         }
     }
@@ -89,35 +76,12 @@ class NearbyMapScreen(
         /** The list shows only the nearest few, so look well ahead along the road. */
         const val SEARCH_RADIUS_M = 20_000.0
 
-        /** Nearest known cameras and positioned drones, closest first (pure; unit-tested). */
-        fun nearby(lat: Double, lon: Double, limit: Int): List<Item> {
-            val cams = KnownCameras.near(AlprStore.cameras, lat, lon, SEARCH_RADIUS_M).map { (c, d) ->
+        /** Nearest known cameras, closest first (pure; unit-tested). */
+        fun nearby(lat: Double, lon: Double, limit: Int): List<Item> =
+            KnownCameras.near(AlprStore.cameras, lat, lon, SEARCH_RADIUS_M).map { (c, d) ->
                 Item(c.label, c.operator ?: (c.direction?.let { "faces $it°" } ?: "mapped in OpenStreetMap"),
-                    c.lat, c.lon, d, drone = false, mac = null, kind = c.type, camera = c)
-            }
-            val drones = DeviceRegistry.snapshot().mapNotNull { s ->
-                val r = s.remoteId ?: return@mapNotNull null
-                val dLat = r.latitude ?: return@mapNotNull null
-                val dLon = r.longitude ?: return@mapNotNull null
-                val d = DeviceRegistry.metersBetween(lat, lon, dLat, dLon)
-                Item("Drone" + (r.uasId?.let { " $it" } ?: ""),
-                    listOfNotNull(r.heightM?.let { com.rfsentinel.app.util.Units.length(it) + " up" }, r.speedMs?.let { com.rfsentinel.app.util.Units.speed(it) })
-                        .joinToString(" · ").ifEmpty { "Remote ID" },
-                    dLat, dLon, d, drone = true, mac = s.mac)
-            }
-            // Flagged devices where they were pinpointed, else where your phone heard them best (the same spot as on the phone map).
-            val devices = DeviceRegistry.snapshot().mapNotNull { s ->
-                val best = s.best ?: return@mapNotNull null
-                if (com.rfsentinel.app.data.WhitelistCache.contains(s.mac) || s.remoteId?.hasPosition == true) return@mapNotNull null
-                val pos = s.place ?: return@mapNotNull null
-                val d = DeviceRegistry.metersBetween(lat, lon, pos.lat, pos.lon)
-                if (d > SEARCH_RADIUS_M) return@mapNotNull null
-                Item(best.label, best.category.shortTag + if (s.located != null) " \u00b7 pinpointed" else " \u00b7 heard here", pos.lat, pos.lon, d, drone = false, mac = s.mac,
-                    deviceColor = if (best.tier == com.rfsentinel.app.detect.Tier.WEAK) com.rfsentinel.app.ui.DeviceColors.WEAK else best.category.colorArgb)
-            }
-            // Drones first (they move and matter now), then flagged devices, then cameras by distance.
-            return (drones.sortedBy { it.distanceM } + devices.sortedBy { it.distanceM } + cams).take(limit)
-        }
+                    c.lat, c.lon, d, kind = c.type, camera = c)
+            }.take(limit)
 
         /** Marker colour of a camera kind: the same as the phone map's camera icons. */
         fun cameraColor(kind: com.rfsentinel.app.alpr.KnownCamera.Kind): Int = com.rfsentinel.app.ui.MapIcons.cameraColor(kind)

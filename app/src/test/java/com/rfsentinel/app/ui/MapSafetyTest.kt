@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
-import com.rfsentinel.app.util.Prefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -31,7 +30,6 @@ class MapSafetyTest {
         ctx = ApplicationProvider.getApplicationContext()
         ctx.getSharedPreferences("map_safety", Context.MODE_PRIVATE).edit().clear().commit()
         MapSafety.live = false
-        Prefs.setViewPanes(ctx, setOf("map", "list"))
         vulkan(true)
     }
 
@@ -51,7 +49,6 @@ class MapSafetyTest {
     fun aCleanStartChangesNothing() {
         assertEquals(MapSafety.Recovery.NONE, MapSafety.recover(ctx))
         assertNull("MapLibre chooses (Vulkan where it exists)", MapSafety.renderer(ctx))
-        assertEquals(setOf("map", "list"), Prefs.viewPanes(ctx))
     }
 
     @Test
@@ -64,7 +61,6 @@ class MapSafetyTest {
         MapSafety.disarm(ctx) // the screen paused normally
         newProcess()
         assertEquals(MapSafety.Recovery.NONE, MapSafety.recover(ctx))
-        assertEquals(setOf("map", "list"), Prefs.viewPanes(ctx))
     }
 
     @Test
@@ -74,28 +70,18 @@ class MapSafetyTest {
         assertTrue(MapSafety.crashedLastTime(ctx))
         assertEquals(MapSafety.Recovery.OPENGL, MapSafety.recover(ctx))
         assertEquals(RenderingEngine.Type.OPENGL, MapSafety.renderer(ctx))
-        assertEquals("the map stays on the main screen for the retry", setOf("map", "list"), Prefs.viewPanes(ctx))
         assertFalse("the mark is used up", MapSafety.crashedLastTime(ctx))
         assertEquals(1, MapSafety.crashes(ctx))
     }
 
     @Test
-    fun aSecondCrashTakesTheMapOffTheMainScreen() {
+    fun aSecondCrashIsReported() {
         MapSafety.arm(ctx, MapEngine.Provider.OPENFREEMAP); newProcess()
         assertEquals(MapSafety.Recovery.OPENGL, MapSafety.recover(ctx))
         MapSafety.arm(ctx, MapEngine.Provider.OPENFREEMAP); newProcess()
         assertEquals(MapSafety.Recovery.MAP_OFF, MapSafety.recover(ctx))
-        assertEquals(setOf("list"), Prefs.viewPanes(ctx))
         assertEquals(2, MapSafety.crashes(ctx))
         assertEquals("and the next launch is quiet", MapSafety.Recovery.NONE, MapSafety.recover(ctx))
-    }
-
-    @Test
-    fun theMapOnlyViewFallsBackToTheList() {
-        Prefs.setViewPanes(ctx, setOf("map"))
-        MapSafety.arm(ctx, MapEngine.Provider.OPENFREEMAP); newProcess(); MapSafety.recover(ctx)
-        MapSafety.arm(ctx, MapEngine.Provider.OPENFREEMAP); newProcess(); MapSafety.recover(ctx)
-        assertEquals(setOf("list"), Prefs.viewPanes(ctx))
     }
 
     @Test
@@ -103,7 +89,6 @@ class MapSafetyTest {
         MapSafety.arm(ctx, MapEngine.Provider.MAPBOX); newProcess()
         assertEquals(MapSafety.Recovery.MAP_OFF, MapSafety.recover(ctx))
         assertNull("MapLibre's renderer was not to blame", MapSafety.renderer(ctx))
-        assertEquals(setOf("list"), Prefs.viewPanes(ctx))
     }
 
     @Test
@@ -112,7 +97,6 @@ class MapSafetyTest {
         MapSafety.arm(ctx, MapEngine.Provider.OPENFREEMAP)
         assertFalse(MapSafety.crashedLastTime(ctx))
         assertEquals(MapSafety.Recovery.NONE, MapSafety.recover(ctx))
-        assertEquals(setOf("map", "list"), Prefs.viewPanes(ctx))
         assertNull(MapSafety.renderer(ctx))
     }
 

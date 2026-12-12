@@ -7,30 +7,12 @@ import com.rfsentinel.app.detect.Hit
 
 /**
  * The words spoken for an alert: the full label, or two or three words with
- * Settings > Short spoken alerts ("Body cam", "Police car", "Speed camera, 50").
+ * Settings > Short spoken alerts ("Plate camera", "Speed camera, 50").
  */
 object Spoken {
 
     /** Short phrases; always in the radar-detector sound style, which speaks like a detector. */
-    /** Short phrases; always in the radar-detector sound style, which speaks like a detector. */
     fun short(context: Context) = Prefs.shortVoice(context) || Prefs.detectorSound(context) || Prefs.detectorSound(context)
-
-    /**
-     * [via]: the linked Sentinel that heard it (Sentinel Link). [ssid]: the network name it broadcasts,
-     * said with Settings > Say the network name.
-     */
-    fun device(context: Context, hit: Hit, following: Boolean = false, via: String? = null, ssid: String? = null): String {
-        val v = (if (ssid != null && Prefs.voiceSsid(context)) networkWords(ssid, hit.label) else "") + (via?.let { ", via $it" } ?: "")
-        if (!short(context)) return if (following) "Warning. ${hit.label} may be following you." else "${hit.label} nearby$v"
-        val word = shortWord(hit)
-        return if (following) "$word following" else word + v
-    }
-
-    /** ", network Fleet 12" for a network named [ssid]; empty for a blank name or one the [label] already says. */
-    fun networkWords(ssid: String, label: String): String {
-        val name = ssid.replace('_', ' ').trim() // an underscore is read out as a word
-        return if (name.isEmpty() || label.contains(ssid.trim(), ignoreCase = true)) "" else ", network $name"
-    }
 
     fun camera(context: Context, cam: KnownCamera): String {
         if (!short(context)) return cam.spoken
@@ -90,15 +72,7 @@ object Spoken {
              side: com.rfsentinel.app.online.WazePolice.Side?): String = wazePhrase(type, distanceM, side, short(context))
 
     fun shortWord(hit: Hit): String = when (hit.category) {
-        Category.BODY_CAM -> "Body cam"
         Category.ALPR -> "Plate camera"
-        Category.AUDIO_SENSOR -> "Audio sensor"
-        Category.PUBLIC_SAFETY -> if (hit.label.contains("police vehicle", ignoreCase = true)) "Police car" else "Police gear"
-        Category.MOBILE_PRINTER -> "Mobile printer"
-        Category.DRONE -> "Drone"
-        Category.TRACKER -> "Tracker"
-        Category.GLASSES -> "Camera glasses"
-        Category.NETWORK_CAMERA -> "Camera"
         Category.CELL_ANOMALY -> "Cell warning"
         Category.RADIO -> "Radio nearby"
         Category.GNSS -> "GPS warning"
@@ -110,19 +84,5 @@ object Spoken {
         }
         Category.POLICE_REPORT -> "Waze " + (com.rfsentinel.app.online.WazePolice.Type.entries
             .firstOrNull { hit.label.startsWith(it.singular) }?.singular?.lowercase() ?: "report")
-        Category.SKIMMER -> "Card skimmer"
-        Category.OTHER_CAMERA -> if (hit.label.startsWith("Hidden")) "Hidden camera" else "Action camera"
-        Category.HACKER -> "Hacking tool"
-        Category.V2X -> when {
-            hit.label.contains("siren", ignoreCase = true) -> "Emergency siren"
-            hit.label.contains("approaching") -> "Emergency approaching"
-            else -> "Emergency vehicle"
-        }
-        Category.CUSTOM -> when {
-            hit.label.startsWith("New device") -> "New device"
-            hit.label.startsWith("Back: ") -> "Device back"
-            hit.label.startsWith("Moving: ") -> "Device moving"
-            else -> "Watchlist"
-        }
     }
 }

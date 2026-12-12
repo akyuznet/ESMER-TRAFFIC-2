@@ -12,7 +12,7 @@ import com.rfsentinel.app.R
 import com.rfsentinel.app.service.ScanForegroundService
 import com.rfsentinel.app.util.Permissions
 
-/** Home-screen widget: scanner status, live counts, and a start/stop button. */
+/** Home-screen widget: scanner status and a start/stop button. */
 class StatusWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -35,12 +35,7 @@ class StatusWidget : AppWidgetProvider() {
 
     companion object {
         private const val ACTION_TOGGLE = "com.rfsentinel.app.widget.TOGGLE"
-        @Volatile private var devices = 0
-        @Volatile private var flagged = 0
-
-        fun updateAll(context: Context, deviceCount: Int = devices, flaggedCount: Int = flagged) {
-            devices = deviceCount
-            flagged = flaggedCount
+        fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val ids = manager.getAppWidgetIds(ComponentName(context, StatusWidget::class.java))
             if (ids.isNotEmpty()) render(context, manager, ids)
@@ -52,7 +47,7 @@ class StatusWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widgetStatus, if (running) "Scanning" else "Idle")
             views.setTextViewText(
                 R.id.widgetCounts,
-                if (running) "$devices nearby · $flagged flagged" else "Tap ▶ to start"
+                if (running) "Watching for cameras" else "Tap ▶ to start"
             )
             views.setTextViewText(R.id.widgetToggle, if (running) "■" else "▶")
             views.setContentDescription(R.id.widgetToggle, if (running) "Stop scanning" else "Start scanning")

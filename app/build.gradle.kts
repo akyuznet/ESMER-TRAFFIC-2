@@ -7,8 +7,8 @@ plugins {
 }
 
 // Bump both for every release. versionName ends up in the APK file name.
-val appVersionCode = 92
-val appVersionName = "1.3"
+val appVersionCode = 93
+val appVersionName = "1.4"
 
 // Release signing credentials live in keystore.properties (git-ignored).
 // Without that file, release builds are produced unsigned.
@@ -153,8 +153,6 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
-    // Pull the list down to check Waze now.
-    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
     implementation("androidx.lifecycle:lifecycle-service:2.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
     implementation("androidx.activity:activity-ktx:1.13.0")
@@ -164,8 +162,6 @@ dependencies {
     ksp("androidx.room:room-compiler:2.8.5")
 
     implementation("com.google.code.gson:gson:2.14.0")
-    // QR code for Watchlist › Share by code (encode only, no camera).
-    implementation("com.google.zxing:core:3.5.3")
     // Waze direct backend: lite protobuf runtime for the app protocol.
     implementation("com.google.protobuf:protobuf-javalite:4.35.0")
 
@@ -177,8 +173,6 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk-vulkan-opengl:13.6.1")
     // Optional Mapbox map (Settings > Map > Map provider), full build only; needs MAPBOX_ACCESS_TOKEN in local.properties.
     if (!fossOnly) "fullImplementation"("com.mapbox.maps:android-ndk27:11.32.0")
-    // Locate's camera view (ARCore: where the phone is, to the centimetre, while it looks around), full build only.
-    if (!fossOnly) "fullImplementation"("com.google.ar:core:1.57.0")
 
     // Android Auto (Car App Library, template-based UI; "projected" = phone-driven Android Auto)
     implementation("androidx.car.app:app:1.7.0")

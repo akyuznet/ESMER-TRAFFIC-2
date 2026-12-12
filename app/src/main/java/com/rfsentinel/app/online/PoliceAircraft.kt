@@ -243,10 +243,6 @@ object PoliceAircraft {
     @Volatile var local: List<Seen> = emptyList()
     @Volatile var localAt = 0L
 
-    /** Aircraft the other Sentinels sent: ICAO address to (when it arrived, as checked here). */
-    val shared = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Seen>>()
-    const val SHARED_MS = 5 * 60_000L
-
     /** This phone's own aircraft, heard by the RTL-SDR and from the online feeds, while fresh; the RTL-SDR's are newer. */
     /** The aircraft this phone's own SDR hears now. */
     fun mine(now: Long = System.currentTimeMillis()): List<Seen> = if (now - localAt <= 30_000L) local else emptyList()
@@ -259,14 +255,8 @@ object PoliceAircraft {
         return mine + online.filter { it.plane.hex !in heard }
     }
 
-    /** The aircraft to draw: this phone's own, then those the other Sentinels sent that it doesn't have. */
-    fun all(now: Long = System.currentTimeMillis()): List<Seen> {
-        val own = own(now)
-        if (shared.isEmpty()) return own
-        shared.entries.removeIf { now - it.value.first > SHARED_MS }
-        val heard = own.mapTo(HashSet()) { it.plane.hex }
-        return own + shared.values.map { it.second }.filter { it.plane.hex !in heard }
-    }
+    /** The aircraft to draw: this phone's own. */
+    fun all(now: Long = System.currentTimeMillis()): List<Seen> = own(now)
 
     /** Aircraft [hex] (ICAO address) as the map draws it, or null. */
     fun current(hex: String, now: Long = System.currentTimeMillis()): Seen? =

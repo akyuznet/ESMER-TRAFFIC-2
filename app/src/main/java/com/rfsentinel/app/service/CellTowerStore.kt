@@ -102,7 +102,7 @@ object CellTowerStore {
         runCatching { File(context.filesDir, FILE).writeText(gson.toJson(towers.values.toList())) }
     }
 
-    /** Erased with "Forget device history": the list says where you have been. */
+    /** Erases the list, which says where you have been. Nothing in the app calls it since Forget device history was removed. */
     @Synchronized
     fun forget(context: Context) {
         towers.clear()

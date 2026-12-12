@@ -2,23 +2,21 @@ package com.rfsentinel.app.util
 
 import android.content.Context
 import com.rfsentinel.app.BuildConfig
-import com.rfsentinel.app.data.WhitelistEntity
 import com.rfsentinel.app.ui.CustomThemes
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
 
 /**
- * Settings > Data > Back up / Restore settings: the app's settings, your watchlist rules, your whitelist (trusted devices,
- * networks and rules), Home / Work / starred places, the floating windows' positions and your custom themes (with their banners and fonts), as one JSON file you keep. Left out on
+ * Settings > Data > Back up / Restore settings: the app's settings, Home / Work / starred places, the floating windows'
+ * positions and your custom themes (with their banners and fonts), as one JSON file you keep. Left out on
  * purpose: API keys and other secrets (they never leave the phone's secure store), the "I accept the risk" acknowledgements
- * (asked again), recent places, snoozes, ignored trackers and other short-lived state, where the map last looked, and
- * detections, devices and traces (those have their own export).
+ * (asked again), recent places, snoozes and other short-lived state, where the map last looked, and
+ * detections and traces (those have their own export).
  *
  * Restoring asks which [Section]s to take, so a file can bring back just the themes, or everything but them.
  *
- * Pure Kotlin on top of SharedPreferences, so it is unit-tested. The whitelist table lives in the database: the caller reads
- * it for [create] and writes [Result.Restored.whitelist] back.
+ * Pure Kotlin on top of SharedPreferences, so it is unit-tested.
  */
 object SettingsBackup {
 
@@ -29,8 +27,6 @@ object SettingsBackup {
     /** What a restore can take, one at a time. */
     enum class Section(val label: String) {
         SETTINGS("Settings"),
-        WATCHLIST("Watchlist rules"),
-        WHITELIST("Whitelist"),
         PLACES("Home, Work and starred places"),
         FLOATING("Floating map and bubble positions"),
         THEMES("Custom themes (with their banners and fonts)")
@@ -42,24 +38,20 @@ object SettingsBackup {
     private val parts = listOf(
         Part("rf_sentinel_prefs", Section.SETTINGS, skip = setOf(
             // Short-lived state and where you were.
-            "alerts_snoozed_until", "tracker_follow_paused_until", "last_update_check", "map_center", "map_zoom", "deflock_updated", "started_by_car", "recording_by_car",
+            "alerts_snoozed_until", "last_update_check", "map_center", "map_zoom", "deflock_updated", "started_by_car", "recording_by_car",
             // Acknowledgements that must be given again, and folder access that does not carry over.
-            "waze_accepted", "waze_direct_accepted", "live_export", "live_export_tree")),
+            "waze_accepted", "waze_direct_accepted")),
         Part("nav_places", Section.PLACES, only = setOf("nav_home", "nav_work", "nav_favorites")),
-        Part("oui_watchlist_prefs", Section.WATCHLIST),
-        Part("trust_rules", Section.WHITELIST),
-        Part("trusted_networks", Section.WHITELIST),
         Part("floating_map", Section.FLOATING),
         Part("threat_bubble", Section.FLOATING)
     )
 
     private const val THEMES = "customThemes"
-    private const val WHITELIST = "whitelist"
 
     private fun wanted(p: Part, key: String) = (p.only?.contains(key) ?: true) && key !in p.skip
 
-    /** The backup file's text, with the whitelist table's [whitelist]. */
-    fun create(context: Context, now: Long = System.currentTimeMillis(), whitelist: List<WhitelistEntity> = emptyList()): String {
+    /** The backup file's text. */
+    fun create(context: Context, now: Long = System.currentTimeMillis()): String {
         val files = JSONObject()
         for (p in parts) {
             val out = JSONObject()
@@ -79,7 +71,6 @@ object SettingsBackup {
         }
         val root = JSONObject().put("app", APP_ID).put("format", FORMAT).put("version", BuildConfig.VERSION_NAME)
             .put("created", now).put("files", files)
-            .put(WHITELIST, JSONArray(whitelist.map { JSONObject().put("mac", it.mac).put("note", it.note) }))
         val themes = CustomThemes.backup(context)
         if (themes.length() > 0) root.put(THEMES, themes)
         return root.toString(2)
@@ -103,8 +94,7 @@ object SettingsBackup {
     }
 
     sealed class Result {
-        /** [whitelist]: the table to put in place of this phone's, or null to leave it. */
-        class Restored(val count: Int, val whitelist: List<WhitelistEntity>? = null) : Result()
+        class Restored(val count: Int) : Result()
         class Refused(val why: String) : Result()
     }
 
@@ -114,22 +104,21 @@ object SettingsBackup {
         class Bad(val why: String) : Inspect()
     }
 
-    private class Opened(val files: JSONObject?, val themes: JSONArray?, val whitelist: JSONArray?)
+    private class Opened(val files: JSONObject?, val themes: JSONArray?)
 
     private fun open(text: String): Any {
         if (text.length > MAX_BYTES) return Result.Refused("That file is too big to be an ESMER TRAFFIC backup")
         val root = runCatching { JSONObject(text) }.getOrNull() ?: return Result.Refused("That isn't a backup file (not valid JSON)")
         if (root.has("deviceHistory") || root.has("sessionDevices")) return Result.Refused(
-            "That is a device export, not a settings backup. Bring its devices back with Import device history; " +
+            "That is a device export from an older version, not a settings backup. " +
                 "Back up settings to a file writes the file this restores.")
         if (root.optString("app") !in APP_IDS) return Result.Refused("That isn't an ESMER TRAFFIC backup")
         val format = root.optInt("format", 0)
         if (format < 1 || format > FORMAT) return Result.Refused("That backup is from a newer version of ESMER TRAFFIC - update the app first")
         val files = root.optJSONObject("files")
         val themes = root.optJSONArray(THEMES)
-        val whitelist = root.optJSONArray(WHITELIST)
-        if (files == null && themes == null && whitelist == null) return Result.Refused("The backup has no settings in it")
-        return Opened(files, themes, whitelist)
+        if (files == null && themes == null) return Result.Refused("The backup has no settings in it")
+        return Opened(files, themes)
     }
 
     fun inspect(text: String): Inspect {
@@ -138,7 +127,6 @@ object SettingsBackup {
         o as Opened
         val found = LinkedHashSet<Section>()
         for (p in parts) if (o.files?.optJSONObject(p.file) != null) found += p.section
-        if (o.whitelist != null) found += Section.WHITELIST
         val themes = o.themes?.length() ?: 0
         if (themes > 0) found += Section.THEMES
         return Inspect.Ok(Section.entries.filter { it in found }, themes)
@@ -147,7 +135,7 @@ object SettingsBackup {
     /**
      * Puts the file's settings in place of this phone's: in each backed-up file of the chosen [only] sections (all by default)
      * every setting that is backed up is replaced (one the file has not got goes back to its default); the custom themes
-     * replace this phone's, and so does the whitelist (written by the caller). Nothing changes if the file is not a backup of this app, or is damaged anywhere.
+     * replace this phone's. Nothing changes if the file is not a backup of this app, or is damaged anywhere.
      */
     fun restore(context: Context, text: String, only: Set<Section> = Section.entries.toSet()): Result {
         val o = open(text)
@@ -177,13 +165,7 @@ object SettingsBackup {
         val themes = if (Section.THEMES in only && o.themes != null && o.themes.length() > 0) {
             try { CustomThemes.parseBackup(o.themes) } catch (e: CustomThemes.BadThemeFile) { return Result.Refused("The backup is damaged (a theme: ${e.message})") }
         } else null
-        val whitelist = if (Section.WHITELIST in only && o.whitelist != null) (0 until o.whitelist.length()).map { i ->
-            val e = o.whitelist.optJSONObject(i)
-            val mac = e?.optString("mac")?.trim().orEmpty()
-            if (mac.isEmpty()) return Result.Refused("The backup is damaged (whitelist entry ${i + 1})")
-            WhitelistEntity(mac, e!!.optString("note"))
-        } else null
-        var count = whitelist?.size ?: 0
+        var count = 0
         for (p in parts) {
             val values = plan[p.file] ?: continue
             val sp = context.getSharedPreferences(p.file, Context.MODE_PRIVATE)
@@ -203,7 +185,7 @@ object SettingsBackup {
             e.commit() // written before the app restarts
         }
         if (themes != null) count += CustomThemes.applyBackup(context, themes)
-        return Result.Restored(count, whitelist)
+        return Result.Restored(count)
     }
 
     fun fileName(now: Long = System.currentTimeMillis()): String =

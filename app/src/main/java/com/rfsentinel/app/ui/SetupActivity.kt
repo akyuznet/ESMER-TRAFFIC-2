@@ -16,21 +16,20 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.rfsentinel.app.databinding.ActivitySetupBinding
-import com.rfsentinel.app.oui.OuiWatchlist
 import com.rfsentinel.app.service.ScanForegroundService
 import com.rfsentinel.app.util.Permissions
 import com.rfsentinel.app.util.Prefs
 import com.rfsentinel.app.util.applySystemBarInsets
 
 /**
- * First-launch setup wizard: welcome, theme, region presets, alerts, location
+ * First-launch setup wizard: welcome, theme, alerts, location
  * features, permissions. Every choice is saved as soon as it's made, so leaving
  * early keeps what was picked. Re-runnable from Settings.
  */
 class SetupActivity : AppCompatActivity() {
 
     companion object {
-        private const val STEPS = 6
+        private const val STEPS = 5
         private const val KEY_STEP = "step"
         /**
          * Step to resume after a theme change. Picking a theme can trigger two
@@ -118,10 +117,9 @@ class SetupActivity : AppCompatActivity() {
         when (step) {
             0 -> welcome()
             1 -> theme()
-            2 -> region()
-            3 -> alerts()
-            4 -> location()
-            5 -> permissions()
+            2 -> alerts()
+            3 -> location()
+            4 -> permissions()
         }
     }
 
@@ -129,15 +127,12 @@ class SetupActivity : AppCompatActivity() {
 
     private fun welcome() {
         header("Welcome to ESMER TRAFFIC", "A quick setup - about a minute. You can change everything later in Settings.")
-        if (!Prefs.BLUETOOTH && !Prefs.WIFI) para("ESMER-TRAFFIC2 warns you about speed and red-light cameras, school zones, police reports from Waze and going over the speed limit.")
-        else para("ESMER TRAFFIC listens - passively - to the Bluetooth" + (if (Prefs.WIFI) " and WiFi" else "") + " signals devices around you already broadcast, and flags equipment such as body cameras, license-plate cameras, drones, trackers following you and camera glasses.")
-        bullet("It never transmits to, connects to or interferes with any device.")
+        para("ESMER-TRAFFIC2 warns you about speed and red-light cameras, school zones, police reports from Waze and going over the speed limit.")
         val cameras = if (com.rfsentinel.app.BuildConfig.FLAVOR == "foss") "Only once you allow it." else "You can turn this off in Settings."
-        bullet("Scans, detections and history stay on this phone.")
+        bullet("Alerts, traces and history stay on this phone.")
         bullet("Internet is only used for OpenStreetMap maps, for destination search and routes when you navigate, on the phone or in Android Auto, and for GitHub when you check for updates.")
         bullet("Known plate, speed and red-light camera locations come from OpenStreetMap for the area you look at. $cameras")
         bullet("Police aircraft and Waze reports are optional online sources, off until you turn them on in Settings.")
-        bullet("A match means a device with that signature is nearby - not proof of who is there.")
         para("Check your local laws before use. This is not legal advice.", small = true)
     }
 
@@ -181,30 +176,6 @@ class SetupActivity : AppCompatActivity() {
         ThemeImport.open(this, uri) { resumeStep = step; resumeScroll = binding.pageScroll.scrollY; recreate() }
     }
 
-    private fun region() {
-        header("Where do you use it?", "Adds watchlists of equipment known to be used by police in that region. The built-in detection (body cams, Flock, drones, trackers, glasses) works everywhere.")
-        val enabled = OuiWatchlist.getEnabledPresets(this).toMutableSet()
-        listOf(
-            "global" to "Global - body cams (Axon, Zepcam, WatchGuard...), Flock, ShotSpotter, traffic cameras, radios",
-            "canada" to "Canada - adds Cyberkar in-car systems, Getac body cams, Genetec plate readers",
-            "us" to "United States",
-            "france" to "France - Motorola VB400 body cams of the Police nationale and Gendarmerie, Zepcam, TETRAPOL radios",
-            "uk" to "United Kingdom - Motorola and Axon body cams, Sepura / Motorola Airwave radios, Jenoptik ANPR cameras",
-            "portugal" to "Portugal - Motorola SIRESP radios of PSP, GNR and INEM",
-            "germany" to "Germany - Motorola VB400 body cams, Motorola and Sepura BOS digital radios",
-            "spain" to "Spain - Axon body cams of the Policia Nacional, Teltronic radios",
-            "italy" to "Italy - Leonardo / Selex police radios, Selea and Elsag plate readers",
-            "netherlands" to "Netherlands - Zepcam body cams",
-            "sweden" to "Sweden - Axon body cams, Sepura and Airbus Rakel radios"
-        ).forEach { (key, label) ->
-            check(label, key in enabled) { on ->
-                if (on) enabled += key else enabled -= key
-                if (on) RegionNotice.show(this, key)
-                OuiWatchlist.setEnabledPresets(this, enabled)
-            }
-        }
-    }
-
     private fun alerts() {
         header("Alerts", "How loud should ESMER TRAFFIC be when it spots something?")
         label("Sound an alert for matches that are at least...")
@@ -229,8 +200,8 @@ class SetupActivity : AppCompatActivity() {
         binding.page.addView(group)
         switch("Alert sound", Prefs.soundEnabled(this)) { Prefs.setSoundEnabled(this, it) }
         switch("Vibration", Prefs.vibrateEnabled(this), "1 pulse weak, 2 probable, 3 strong.") { Prefs.setVibrateEnabled(this, it) }
-        switch("Spoken alerts", Prefs.voiceEnabled(this), "\"Axon body camera nearby\"") { Prefs.setVoiceEnabled(this, it) }
-        switch("Short spoken alerts", Prefs.shortVoice(this), "\"Body cam\", \"Police car\", \"Speed camera, 50\"") { Prefs.setShortVoice(this, it) }
+        switch("Spoken alerts", Prefs.voiceEnabled(this), "\"Speed camera ahead\"") { Prefs.setVoiceEnabled(this, it) }
+        switch("Short spoken alerts", Prefs.shortVoice(this), "\"Speed camera, 50\"") { Prefs.setShortVoice(this, it) }
         switch("Floating threat bubble",
             Prefs.threatBubble(this) && android.provider.Settings.canDrawOverlays(this), "Over other apps, like Waze or Google Maps.") { on ->
             Prefs.setThreatBubble(this, on)
@@ -268,9 +239,6 @@ class SetupActivity : AppCompatActivity() {
 
     private fun location() {
         header("Driving & location", "GPS features, the car and known cameras. Everything stays on this phone.")
-        switch("Warn me when a tracker or flagged device keeps moving with me", Prefs.followerAlerts(this)) {
-            Prefs.setFollowerAlerts(this, it)
-        }
         switch("Record a trace whenever scanning starts", Prefs.autoRecordTrace(this), "View it on the map later.") {
             Prefs.setAutoRecordTrace(this, it)
         }
@@ -280,7 +248,7 @@ class SetupActivity : AppCompatActivity() {
         switch("Start scanning automatically when the phone boots", Prefs.autoStartOnBoot(this)) {
             Prefs.setAutoStartOnBoot(this, it)
         }
-        switch("Start scanning in the car", Prefs.carAutoStart(this), "Android Auto. Pick your car's Bluetooth later in Settings.") {
+        switch("Start scanning in the car", Prefs.carAutoStart(this), "When Android Auto connects.") {
             Prefs.setCarAutoStart(this, it)
         }
         switch("Check for updates on app open", Prefs.autoUpdateCheck(this), "Asks GitHub at most every 6 hours.") {
@@ -300,19 +268,17 @@ class SetupActivity : AppCompatActivity() {
                 Prefs.setCellChangeAlerts(this, it)
             }
         }
-        if (Prefs.BLUETOOTH || Prefs.WIFI || Prefs.SDR) para("Extra hardware works on its own once plugged in while scanning: ESP32 boards (OUI-Spy, GhostESP, Marauder - also ESP32-C5 boards for 5 GHz, and a Flipper Zero with its ESP32 board) " +
-            (if (Prefs.WIFI) "and USB WiFi adapters (RTL8811AU / 8821AU such as the ALFA AWUS036ACS, RTL8812BU / 8822BU, RTL8814AU, MT7612U, RTL8187, RT3070 or, experimental, RT5370, MT7610U, AR9271 and the WiFi 6E MT7921AU - ALFA AWUS1900, AWUS036ACM, AWUS036H, AWUS036NH / NEH, AWUS036NHA, AWUS036AXML), " else "") + "and an RTL-SDR dongle to hear two-way radios transmitting nearby (signal strength only, nothing decoded). An OUI-SPY board over Bluetooth is paired in Settings.", small = true)
+        if (Prefs.SDR) para("An RTL-SDR dongle plugged in while scanning hears two-way radios transmitting nearby (signal strength only, nothing decoded).", small = true)
     }
 
     private fun permissions() {
-        header("Permissions", if (!Prefs.BLUETOOTH && !Prefs.WIFI) "Android needs your OK to use your location for the warnings."
-            else "Android needs your OK before any app can hear nearby Bluetooth" + (if (Prefs.WIFI) " and WiFi" else "") + " devices.")
+        header("Permissions", "Android needs your OK to use your location for the warnings.")
         val missing = Permissions.missingRequired(this)
         val optionalMissing = Permissions.optional().filterNot { Permissions.granted(this, it) }
         if (missing.isEmpty()) {
-            para(if (Prefs.BLUETOOTH) "✓ Location and nearby-devices access granted." else "✓ Location access granted.")
+            para("✓ Location access granted.")
         } else {
-            para((if (Prefs.WIFI) "• Location - Android requires it to read WiFi scan results." else "• Location - for camera, speed and school zone warnings.") + (if (Prefs.BLUETOOTH) "\n• Nearby devices - to hear Bluetooth advertisements." else ""))
+            para("• Location - for camera, speed and school zone warnings.")
             button("Grant permissions") {
                 permissionLauncher.launch((Permissions.required() + Permissions.optional()).toTypedArray())
             }
@@ -320,8 +286,6 @@ class SetupActivity : AppCompatActivity() {
         if (missing.isEmpty() && optionalMissing.isNotEmpty()) {
             val noAlerts = android.Manifest.permission.POST_NOTIFICATIONS in optionalMissing
             if (noAlerts) para("Notifications are off - alerts will still sound, but won't appear in the notification shade.", small = true)
-            if (android.Manifest.permission.NEARBY_WIFI_DEVICES in optionalMissing)
-                para("Nearby WiFi devices is off - drones sending their Remote ID over Wi-Fi Aware won't be heard.", small = true)
             button(if (noAlerts && optionalMissing.size == 1) "Allow notifications" else "Allow") { permissionLauncher.launch(optionalMissing.toTypedArray()) }
         }
         para("Tip: in Android's battery settings, set ESMER TRAFFIC to \"Unrestricted\" so scanning keeps running in your pocket.", small = true)
@@ -350,8 +314,6 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun finishSetup() {
-        // Before the flag: a finished setup with no saved regions reads as an older install (OuiWatchlist.defaultPresets).
-        OuiWatchlist.setEnabledPresets(this, OuiWatchlist.getEnabledPresets(this))
         Prefs.setOnboardingDone(this)
         val prefetch = com.rfsentinel.app.alpr.CameraPrefetch
         if (step == STEPS - 1 && prefetchOnFinish && prefetch.canRun(this) && !prefetch.isRunning &&
