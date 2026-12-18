@@ -5,7 +5,6 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -16,7 +15,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Version 10 to 11: the Bluetooth and WiFi device tables go, the match history and traces stay. */
+/**
+ * Version 10 to 11: the Bluetooth and WiFi device tables go, the match history and traces stay. Traces are no longer
+ * recorded or shown, but their tables are still in the schema, so their rows are checked with plain SQL.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class DatabaseMigrationTest {
@@ -36,8 +38,12 @@ class DatabaseMigrationTest {
         runBlocking {
             v11.detectionDao().insert(DetectionEntity(mac = "alpr:node/1", label = "Known plate camera ahead", source = "ONLINE",
                 rssi = 0, timestamp = 1_000L, category = "ALPR", confidence = 80))
-            v11.tripDao().insertTrip(TripEntity(name = "Drive", startTime = 1_000L, endTime = 2_000L))
-            v11.tripDao().insertTrip(TripEntity(name = "Snapshot", startTime = 3_000L, endTime = 3_000L, kind = "snapshot"))
+        }
+        v11.openHelper.writableDatabase.apply {
+            execSQL("INSERT INTO trips (name, startTime, endTime, distanceM, pointCount, deviceCount, flaggedCount, kind) " +
+                "VALUES ('Drive', 1000, 2000, 0, 0, 0, 0, 'trace')")
+            execSQL("INSERT INTO trips (name, startTime, endTime, distanceM, pointCount, deviceCount, flaggedCount, kind) " +
+                "VALUES ('Snapshot', 3000, 3000, 0, 0, 0, 0, 'snapshot')")
         }
         v11.close()
         SQLiteDatabase.openDatabase(ctx.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
@@ -59,10 +65,11 @@ class DatabaseMigrationTest {
             }
             assertTrue(tables.toString(), tables.containsAll(listOf("detections", "trips", "trip_points")))
             oldTables.forEach { assertFalse("$it is dropped", it in tables) }
-            runBlocking {
-                assertEquals(1, db.detectionDao().count())
-                assertEquals("the saved snapshot goes, the trace stays", listOf("Drive"), db.tripDao().allFlow().first().map { it.name })
+            runBlocking { assertEquals(1, db.detectionDao().count()) }
+            val traces = sql.query("SELECT name FROM trips ORDER BY startTime DESC").use { c ->
+                buildList { while (c.moveToNext()) add(c.getString(0)) }
             }
+            assertEquals("the saved snapshot goes, the trace stays", listOf("Drive"), traces)
         } finally {
             db.close()
         }

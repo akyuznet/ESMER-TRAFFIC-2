@@ -2,14 +2,12 @@ package com.rfsentinel.app.util
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.media.SoundPool
 import com.rfsentinel.app.R
 
 /**
- * Recorded sounds for the radar-detector sound style (res/raw): four alert effects, a
- * pulse of each for the proximity beeps, and the optional scan intro. Short clips go through a SoundPool
- * (loaded once, ready before the first alert); the long intro streams from a MediaPlayer.
+ * Recorded sounds for the radar-detector sound style (res/raw): four alert effects and a
+ * pulse of each for the proximity beeps. They go through a SoundPool (loaded once, ready before the first alert).
  */
 object SoundClips {
 
@@ -34,7 +32,6 @@ object SoundClips {
     private class Pool(val sound: SoundPool, val ids: Map<Clip, Int>, val ready: MutableSet<Int>)
     /** One pool per audio usage: a SoundPool's volume is fixed when it is built (the car's, the chosen phone volume). */
     private val pools = HashMap<Int, Pool>()
-    private var intro: MediaPlayer? = null
     private var previewPool: Pool? = null
     private var previewStream = 0
 
@@ -77,31 +74,5 @@ object SoundClips {
     fun stopPreview() {
         if (previewStream != 0) previewPool?.sound?.stop(previewStream)
         previewStream = 0
-    }
-
-    @Synchronized
-    fun introPlaying() = intro != null
-
-    /** The optional scan intro (about 12 s); [onDone] runs when it ends or fails. */
-    @Synchronized
-    fun playIntro(context: Context, attributes: AudioAttributes, onDone: (() -> Unit)? = null) {
-        stopIntro()
-        val mp = MediaPlayer()
-        runCatching {
-            context.applicationContext.resources.openRawResourceFd(R.raw.scan_intro).use {
-                mp.setDataSource(it.fileDescriptor, it.startOffset, it.length)
-            }
-            mp.setAudioAttributes(attributes)
-            mp.setOnPreparedListener { it.start() }
-            mp.setOnCompletionListener { synchronized(this) { if (intro === it) intro = null }; it.release(); onDone?.invoke() }
-            mp.prepareAsync()
-            intro = mp
-        }.onFailure { mp.release(); onDone?.invoke() }
-    }
-
-    @Synchronized
-    fun stopIntro() {
-        intro?.let { runCatching { it.stop() }; it.release() }
-        intro = null
     }
 }

@@ -129,7 +129,7 @@ class SetupActivity : AppCompatActivity() {
         header("Welcome to ESMER TRAFFIC", "A quick setup - about a minute. You can change everything later in Settings.")
         para("ESMER-TRAFFIC2 warns you about speed and red-light cameras, school zones, police reports from Waze and going over the speed limit.")
         val cameras = if (com.rfsentinel.app.BuildConfig.FLAVOR == "foss") "Only once you allow it." else "You can turn this off in Settings."
-        bullet("Alerts, traces and history stay on this phone.")
+        bullet("Alerts and history stay on this phone.")
         bullet("Internet is only used for OpenStreetMap maps, for destination search and routes when you navigate, on the phone or in Android Auto, and for GitHub when you check for updates.")
         bullet("Known plate, speed and red-light camera locations come from OpenStreetMap for the area you look at. $cameras")
         bullet("Police aircraft and Waze reports are optional online sources, off until you turn them on in Settings.")
@@ -239,12 +239,6 @@ class SetupActivity : AppCompatActivity() {
 
     private fun location() {
         header("Driving & location", "GPS features, the car and known cameras. Everything stays on this phone.")
-        switch("Record a trace whenever scanning starts", Prefs.autoRecordTrace(this), "View it on the map later.") {
-            Prefs.setAutoRecordTrace(this, it)
-        }
-        switch("Save GPS position with matches", Prefs.gpsTaggingEnabled(this), "Privacy-sensitive: the log then shows where you were.") {
-            Prefs.setGpsTaggingEnabled(this, it)
-        }
         switch("Start scanning automatically when the phone boots", Prefs.autoStartOnBoot(this)) {
             Prefs.setAutoStartOnBoot(this, it)
         }
@@ -288,7 +282,6 @@ class SetupActivity : AppCompatActivity() {
             if (noAlerts) para("Notifications are off - alerts will still sound, but won't appear in the notification shade.", small = true)
             button(if (noAlerts && optionalMissing.size == 1) "Allow notifications" else "Allow") { permissionLauncher.launch(optionalMissing.toTypedArray()) }
         }
-        para("Tip: in Android's battery settings, set ESMER TRAFFIC to \"Unrestricted\" so scanning keeps running in your pocket.", small = true)
         knownCamerasNearMe()
         check("Start scanning when I tap Finish", startAfter) { startAfter = it }
     }

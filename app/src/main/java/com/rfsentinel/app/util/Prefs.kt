@@ -2,6 +2,7 @@ package com.rfsentinel.app.util
 
 import android.content.Context
 import androidx.core.content.edit
+import com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source as CloseSource
 import com.rfsentinel.app.detect.Category
 
 object Prefs {
@@ -126,6 +127,22 @@ object Prefs {
     fun setShowSchoolZones(context: Context, value: Boolean) = setBool(context, "map_school_zones", value)
     /** The loud second warning when still over the limit ~5 s before a speed camera or police (on by default). */
     fun closeWarning(context: Context): Boolean = bool(context, "close_warning", true)
+    /**
+     * Settings > Slow down siren for: whether the close warning sounds for this kind of spot. Speed and red-light
+     * cameras and Waze police on by default, school zones off. Only the siren: the spot's own alert is unchanged.
+     */
+    fun closeWarningFor(context: Context, source: CloseSource): Boolean =
+        bool(context, closeSourceKey(source), source != CloseSource.SCHOOL_ZONE)
+    fun setCloseWarningFor(context: Context, source: CloseSource, value: Boolean) = setBool(context, closeSourceKey(source), value)
+    /** The kinds of spot the close warning sounds for (its master switch, [closeWarning], aside). */
+    fun closeWarningSources(context: Context): Set<CloseSource> =
+        CloseSource.entries.filterTo(java.util.EnumSet.noneOf(CloseSource::class.java)) { closeWarningFor(context, it) }
+    private fun closeSourceKey(source: CloseSource) = when (source) {
+        CloseSource.SPEED_CAMERA -> "close_warning_speed_camera"
+        CloseSource.RED_LIGHT_CAMERA -> "close_warning_red_light_camera"
+        CloseSource.WAZE_POLICE -> "close_warning_waze_police"
+        CloseSource.SCHOOL_ZONE -> "close_warning_school_zone"
+    }
     /** Cameras and Waze police off the road you're on (a cross street, a parallel road) show and wave, but say nothing. */
     fun voiceOnlyOnRoad(context: Context): Boolean = bool(context, "voice_only_on_road", true)
     fun setVoiceOnlyOnRoad(context: Context, value: Boolean) = setBool(context, "voice_only_on_road", value)
@@ -297,12 +314,6 @@ object Prefs {
     fun discreetMode(context: Context): Boolean = bool(context, "discreet_mode", false)
     fun setDiscreetMode(context: Context, value: Boolean) = setBool(context, "discreet_mode", value)
 
-
-    // ---- Location -------------------------------------------------------------
-
-    fun gpsTaggingEnabled(context: Context): Boolean = bool(context, "gps_tagging_enabled", false)
-    fun setGpsTaggingEnabled(context: Context, value: Boolean) = setBool(context, "gps_tagging_enabled", value)
-
     /**
      * How the app turns: NORMAL follows auto-rotate (never upside down on phones like the Pixel), ALL_WAYS
      * follows auto-rotate including upside down, UPSIDE_DOWN always has the USB-C port at the top.
@@ -328,7 +339,6 @@ object Prefs {
     /** Tire sensors (RTL-SDR): warn when a car's sensors keep moving with you (on by default). */
     fun followerAlerts(context: Context): Boolean = bool(context, "follower_alerts", true)
 
-    /** Start recording a trace automatically whenever scanning starts. */
     /** Warn when approaching a plate reader mapped in OpenStreetMap (needs downloaded data). */
     /** Alerts for cameras mapped in OpenStreetMap, apart from detected ones. Follows the plate camera switch until set. */
     fun mappedCameras(context: Context): Boolean = bool(context, "mapped_cameras", categoryEnabled(context, Category.ALPR))
@@ -401,18 +411,10 @@ object Prefs {
     fun setUpdateCheckAsked(context: Context, value: Boolean) = setBool(context, "update_check_asked", value)
     fun lastUpdateCheck(context: Context): Long = sp(context).getLong("last_update_check", 0L)
     fun setLastUpdateCheck(context: Context, value: Long) = sp(context).edit { putLong("last_update_check", value) }
-    /** Where the live map last looked; remembered only with GPS tagging on, like the other saved positions. */
-    fun lastMapCenter(context: Context): Pair<Double, Double>? {
-        if (!gpsTaggingEnabled(context)) return null
-        val parts = sp(context).getString("map_center", null)?.split(',') ?: return null
-        val lat = parts.getOrNull(0)?.toDoubleOrNull() ?: return null
-        val lon = parts.getOrNull(1)?.toDoubleOrNull() ?: return null
-        return lat to lon
-    }
-
-    fun saveMapView(context: Context, lat: Double, lon: Double, zoom: Double) = sp(context).edit {
+    /** The live map's zoom as it was left. Where it looked is never kept: a "map_center" left by an older version is cleared. */
+    fun saveMapZoom(context: Context, zoom: Double) = sp(context).edit {
         putFloat("map_zoom", zoom.toFloat())
-        if (gpsTaggingEnabled(context)) putString("map_center", "$lat,$lon") else remove("map_center")
+        remove("map_center")
     }
 
     /** The full screen map's filter chip (a [com.rfsentinel.app.ui.MapFilter] name). */
@@ -552,12 +554,6 @@ object Prefs {
     /** True while the running scan was started by the car (so leaving the car may stop it). */
     fun startedByCar(context: Context): Boolean = bool(context, "started_by_car", false)
     fun setStartedByCar(context: Context, value: Boolean) = setBool(context, "started_by_car", value)
-    /** Record a trace while connected to Android Auto. */
-    fun carAutoRecord(context: Context): Boolean = bool(context, "car_auto_record", false)
-    fun setCarAutoRecord(context: Context, value: Boolean) = setBool(context, "car_auto_record", value)
-    /** True while the trace being recorded was started by the car (so leaving the car saves it). */
-    fun recordingByCar(context: Context): Boolean = bool(context, "recording_by_car", false)
-    fun setRecordingByCar(context: Context, value: Boolean) = setBool(context, "recording_by_car", value)
 
     /** Floating threat bubble over other apps while scanning. */
     /** Floating mini map with the cameras around you, drawn over other apps while scanning. */
@@ -582,10 +578,6 @@ object Prefs {
     /** Radar-detector sound style: say "GPS connected" when the GPS locks (on by default). */
     fun gpsVoice(context: Context): Boolean = bool(context, "gps_voice", true)
     fun setGpsVoice(context: Context, value: Boolean) = setBool(context, "gps_voice", value)
-
-    /** Play the intro sound when a scan starts. */
-    fun scanIntro(context: Context): Boolean = bool(context, "scan_intro", false)
-    fun setScanIntro(context: Context, value: Boolean) = setBool(context, "scan_intro", value)
 
     // ---- RTL-SDR radio (Settings > RTL-SDR radio) ----
 
@@ -812,9 +804,6 @@ object Prefs {
     const val BUBBLE_DP = 52
     fun threatBubbleDp(context: Context): Int = int(context, "threat_bubble_dp", BUBBLE_DP).coerceIn(36, 100)
     fun setThreatBubbleDp(context: Context, value: Int) = setInt(context, "threat_bubble_dp", value)
-
-    fun autoRecordTrace(context: Context): Boolean = bool(context, "auto_record_trace", false)
-    fun setAutoRecordTrace(context: Context, value: Boolean) = setBool(context, "auto_record_trace", value)
 
     /** Tire sensors (RTL-SDR): how long and how far a car must move with you to warn. */
     fun followMinMinutes(context: Context): Int = int(context, "follow_min_minutes", 10)

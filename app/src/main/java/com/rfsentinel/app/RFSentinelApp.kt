@@ -93,8 +93,6 @@ class RFSentinelApp : Application() {
         // A fresh install starts with ESMER-TRAFFIC2's own set-up (before anything reads Settings).
         com.rfsentinel.app.util.DefaultSettings.apply(this)
         com.rfsentinel.app.util.HwLog.init(this)
-        com.rfsentinel.app.service.SdrTrack.init(this)
-        com.rfsentinel.app.util.HwLogs.sdr.onLine = { com.rfsentinel.app.service.SdrTrack.add(it) }
         com.rfsentinel.app.util.CrashLog.install(this)
         appScope.launch(Dispatchers.IO) { com.rfsentinel.app.util.CrashLog.recordExits(this@RFSentinelApp) }
         com.rfsentinel.app.ui.ThemeManager.install(this)
@@ -117,8 +115,6 @@ class RFSentinelApp : Application() {
         NotificationHelper.clearStaleCameraDownload(this)
         appScope.launch(Dispatchers.IO) { com.rfsentinel.app.alpr.IgnoredCameras.load(this@RFSentinelApp) }
         CarState.start(this)
-        // A trace left "recording" by a crash / force-stop gets closed.
-        appScope.launch { runCatching { com.rfsentinel.app.service.TripRecorder.closeStale(this@RFSentinelApp) } }
         // The CCTV cache too, at the same time, so the map has both ready when it opens.
         if (com.rfsentinel.app.util.Prefs.showCctv(this)) appScope.launch(Dispatchers.IO) {
             runCatching { com.rfsentinel.app.alpr.CctvStore.load(this@RFSentinelApp) }

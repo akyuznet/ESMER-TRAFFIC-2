@@ -15,8 +15,7 @@ import java.io.FileNotFoundException
  *     adb exec-out content read --uri content://com.rfsentinel.app.logs/sdr
  *
  * Paths: "" lists what there is; a log by its file name without ".log" (sdr), the same report as
- * Settings › Export the RTL-SDR log; "trace/latest" or "trace/<id>" for a trace's activity CSV;
- * "files" lists the app's private storage; "file/<absolute path>" reads one of those files as it is (databases,
+ * Settings › Export the RTL-SDR log; "files" lists the app's private storage; "file/<absolute path>" reads one of those files as it is (databases,
  * settings, crash log, caches). Read-only SQL on a database:
  *
  *     adb shell "content query --uri content://com.rfsentinel.app.logs/sql --where 'SELECT * FROM detections LIMIT 20'"
@@ -46,8 +45,6 @@ class LogProvider : ContentProvider() {
             seg[0] == "files" -> roots().flatMap { root -> root.walkTopDown().filter { it.isFile }
                 .map { "${it.length()}\t${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(it.lastModified())}\t${it.path}" } }
                 .joinToString("\n", postfix = "\n")
-            seg[0] == "trace" -> seg.getOrNull(1)?.let { if (it == "latest") com.rfsentinel.app.service.SdrTrack.latest() else it.toLongOrNull() }
-                ?.let { com.rfsentinel.app.service.SdrTrack.read(it) }
             else -> HwLogs.all.firstOrNull { it.file == seg[0] + ".log" }?.let { HwLogs.report(ctx, it) }
         } ?: throw FileNotFoundException("nothing at $uri - read content://${uri.authority}/ for the list")
         // Handed over as an open file, then removed: nothing stays behind in the cache.
@@ -76,8 +73,6 @@ class LogProvider : ContentProvider() {
         val base = "content://${context?.packageName}.logs"
         append("ESMER TRAFFIC over adb: adb exec-out content read --uri $base/<path>\n\nHardware logs:\n")
         HwLogs.all.forEach { append("  ${it.file.removeSuffix(".log")}  - ${it.title}\n") }
-        append("\nTraces with SDR activity, newest first:\n  trace/latest\n")
-        com.rfsentinel.app.service.SdrTrack.ids().forEach { (id, bytes) -> append("  trace/$id  (${bytes / 1024} KB)\n") }
         append("\nPrivate storage:\n  files  - every file: size, last changed, path\n  file/<path>  - one file as it is, e.g. file")
         append(context?.getDatabasePath("rfsentinel.db")?.path.orEmpty())
         append("\n\nRead-only SQL (tables: SELECT name FROM sqlite_master):\n  adb shell \"content query --uri $base/sql --where 'SELECT * FROM detections ORDER BY timestamp DESC LIMIT 20'\"\n")

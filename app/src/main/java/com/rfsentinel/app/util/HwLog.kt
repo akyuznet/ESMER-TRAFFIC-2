@@ -16,8 +16,6 @@ import java.util.Locale
  */
 class HwLog(val title: String, val file: String, private val maxBytes: Long = 1_000_000L) {
     private val lines = ArrayDeque<String>()
-    /** Each line as it is logged (the SDR's go into traces and snapshots with time and position: [com.rfsentinel.app.service.SdrTrack]). */
-    @Volatile var onLine: ((String) -> Unit)? = null
 
     fun log(line: String) {
         Log.d("HwLog", "$title: $line")
@@ -32,7 +30,6 @@ class HwLog(val title: String, val file: String, private val maxBytes: Long = 1_
                 }
             }
         }
-        onLine?.let { runCatching { it(line) } }
     }
 
     /** The lines in memory (this run only). */

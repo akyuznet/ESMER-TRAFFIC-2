@@ -20,8 +20,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Exports the match log (CSV with every field, JSON, GPX / KML of GPS-tagged matches for any
- * maps app) and recorded traces. Files go to the app cache and leave the phone only through
+ * Exports the match log (CSV with every field, JSON, GPX / KML of GPS-tagged matches, logged by older
+ * versions, for any maps app). Files go to the app cache and leave the phone only through
  * the share sheet the user picks.
  */
 object Exporter {
@@ -62,50 +62,6 @@ object Exporter {
         }
     }
 
-    /** Export one recorded trace: pick a format. */
-    fun showTripExport(activity: AppCompatActivity, tripId: Long) {
-        val formats = listOf("gpx", "kml", "geojson", "sdr")
-        val labels = arrayOf(
-            "GPX - track (GPS / map apps)",
-            "KML - Google Earth / My Maps",
-            "GeoJSON - web maps, QGIS",
-            "CSV - SDR activity with time and position (spreadsheet)"
-        )
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Export trace")
-            .setItems(labels) { _, which -> exportTrip(activity, tripId, formats[which]) }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun exportTrip(activity: AppCompatActivity, tripId: Long, format: String) {
-        launchExport(activity) {
-            // Make sure the latest buffered points are on disk before reading.
-            if (com.rfsentinel.app.service.TripRecorder.activeTripId == tripId) {
-                runCatching { com.rfsentinel.app.service.TripRecorder.flush(activity) }
-            }
-            val dao = AppDatabase.getInstance(activity).tripDao()
-            val trip = dao.get(tripId) ?: run { toast(activity, "Trace not found"); return@launchExport }
-            val safeName = trip.name.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40)
-            if (format == "sdr") {
-                val text = withContext(Dispatchers.IO) { com.rfsentinel.app.service.SdrTrack.read(tripId) }
-                    ?: run { toast(activity, "No SDR activity on this trace: plug in the hardware and scan while it records"); return@launchExport }
-                share(activity, "rf_sentinel_sdr_${safeName}.csv", text, "text/csv", "Export SDR activity")
-                return@launchExport
-            }
-            val points = dao.points(tripId)
-            if (points.isEmpty()) { toast(activity, "This trace has no GPS points yet"); return@launchExport }
-            val (text, mime, ext) = withContext(Dispatchers.Default) {
-                when (format) {
-                    "gpx" -> Triple(TripExport.gpx(trip, points), "application/gpx+xml", "gpx")
-                    "kml" -> Triple(TripExport.kml(trip, points), "application/vnd.google-earth.kml+xml", "kml")
-                    else -> Triple(TripExport.geoJson(trip, points), "application/geo+json", "geojson")
-                }
-            }
-            share(activity, "rf_sentinel_trace_${safeName}.$ext", text, mime, "Export trace")
-        }
-    }
-
     private fun exportLog(activity: AppCompatActivity, format: String) {
         launchExport(activity) {
             val rows = AppDatabase.getInstance(activity).detectionDao().allForExport()
@@ -114,7 +70,7 @@ object Exporter {
                 toast(
                     activity,
                     if (format == "csv" || format == "json") "No matches logged yet"
-                    else "No GPS-tagged matches yet - turn on GPS tagging in Settings"
+                    else "No matches with a position: only older versions saved one"
                 )
                 return@launchExport
             }

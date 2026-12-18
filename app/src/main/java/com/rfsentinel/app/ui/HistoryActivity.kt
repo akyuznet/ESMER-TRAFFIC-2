@@ -175,7 +175,7 @@ class HistoryActivity : AppCompatActivity() {
         binding.detailText.text = when {
             events.isEmpty() -> "Scan with alerts on to build your history."
             positioned.isEmpty() -> "Top: " + top() +
-                "\nNot on the map: turn on Settings > Location & traces > Save GPS position with matches."
+                "\nNot on the map: alerts are logged without a position."
             positioned.size < events.size -> "Top: " + top() + "\n${positioned.size} with a position shown on the map."
             else -> "Top: " + top()
         }

@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The service that runs while the app is on: camera, school zone, speed and Waze warnings from the GPS and the
- * online feeds, trip recording and, when present, the RTL-SDR radio.
+ * online feeds and, when present, the RTL-SDR radio.
  */
 class ScanForegroundService : Service() {
 
@@ -80,7 +80,7 @@ class ScanForegroundService : Service() {
 
         private const val TAG = "ScanForegroundService"
         const val ACTION_STOP = "com.rfsentinel.app.action.STOP"
-        /** Re-evaluates location updates, e.g. after trace recording starts or stops. */
+        /** Re-evaluates location updates, e.g. after the cameras or the settings that need GPS changed. */
         const val ACTION_REFRESH_LOCATION = "com.rfsentinel.app.action.REFRESH_LOCATION"
 
         private const val STATUS_INTERVAL_MS = 10_000L
@@ -188,7 +188,7 @@ class ScanForegroundService : Service() {
 
     private fun onFix(it: Location) {
         // Raw GPS and network run side by side: while GPS gives fixes, the coarser network ones would make the
-        // position (and a recorded trace) jump back and forth between the two.
+        // position jump back and forth between the two.
         if (it.provider == LocationManager.GPS_PROVIDER) lastRawGpsAt = System.currentTimeMillis()
         else if (it.provider == LocationManager.NETWORK_PROVIDER && System.currentTimeMillis() - lastRawGpsAt < RAW_GPS_PREFERRED_MS) return
         if (it.provider == LocationManager.GPS_PROVIDER && it.hasAccuracy() && it.accuracy <= 50f) {
@@ -200,14 +200,15 @@ class ScanForegroundService : Service() {
         lastFix = it
         if (it.hasAccuracy()) { gpsAt = System.currentTimeMillis(); gpsAccuracyM = it.accuracy }
         com.rfsentinel.app.ui.MapGps.offer(it)
-        TripRecorder.onLocation(it)
         if (!it.hasAccuracy() || it.accuracy <= 50f) com.rfsentinel.app.alpr.UpcomingAlerts.onFix(it.latitude, it.longitude)
         com.rfsentinel.app.ui.CenterAlert.onFix(it)
         checkKnownAlpr(it)
         checkSchoolZone(it)
-        val closeNow = Prefs.closeWarning(this) && com.rfsentinel.app.alpr.UpcomingAlerts.anyClose()
+        // The kinds of spot the close warning is on for (Settings > Slow down siren for); none while it's off.
+        val closeSources = if (Prefs.closeWarning(this)) Prefs.closeWarningSources(this) else emptySet()
+        val closeNow = com.rfsentinel.app.alpr.UpcomingAlerts.anyClose(closeSources)
         if (closeNow != closeAhead) { closeAhead = closeNow; updateLocationUpdates() } // a fix every second near one
-        checkCloseWarning(it)
+        checkCloseWarning(it, closeSources)
         checkOverSpeed(it)
         cellMonitor?.onLocation(it)
     }
@@ -282,9 +283,6 @@ class ScanForegroundService : Service() {
         }
 
         if (!isRunning) {
-            if (Prefs.autoRecordTrace(this) && !TripRecorder.isRecording && hasFineLocation()) {
-                serviceScope.launch { TripRecorder.start(this@ScanForegroundService); updateLocationOnMain() }
-            }
             lastGoodGpsAt = 0L
             gpsAt = 0L; gpsAccuracyM = null
             AlertPlayer.preload(this)
@@ -349,7 +347,7 @@ class ScanForegroundService : Service() {
 
     /**
      * Promotes the service to the foreground. The `location` type is what lets
-     * the GPS (camera and speed warnings, trip recording) keep working in
+     * the GPS (camera and speed warnings) keep working in
      * the background, but Android only allows it when location permission is
      * granted AND the start came from a foreground context. When started from
      * boot it can be refused, so fall back to `connectedDevice` alone.
@@ -381,21 +379,19 @@ class ScanForegroundService : Service() {
     ) == PackageManager.PERMISSION_GRANTED
 
     /**
-     * Location is needed for GPS tagging, follower alerts, trace recording and
-     * known-camera warnings. While recording or watching for cameras, GPS fixes
-     * come every ~3 s / 5 m; otherwise balanced fixes every ~20 s / 25 m to save battery.
-     * Near a spot the close warning watches, every second.
+     * Location is needed for follower alerts, known-camera and speed warnings, the map and the online sources.
+     * While watching for cameras, GPS fixes come every ~3 s / 5 m; otherwise balanced fixes every ~20 s / 25 m
+     * to save battery. Near a spot the close warning watches, every second.
      */
     @SuppressLint("MissingPermission") // checked by hasFineLocation()
     fun updateLocationUpdates() {
         // A fix a second near a camera the close warning watches.
         val locating = closeAhead
         val wanted = hasFineLocation() &&
-            (Prefs.gpsTaggingEnabled(this) || Prefs.followerAlerts(this) || TripRecorder.isRecording || knownAlprActive() || Prefs.overSpeedAlerts(this) ||
+            (Prefs.followerAlerts(this) || knownAlprActive() || Prefs.overSpeedAlerts(this) ||
                 mapVisible || onlineActive() || locating)
-        // Frequent fixes while recording a trace or watching for known cameras
-        // (at highway speed a 20 s interval could skip right past one).
-        val fast = TripRecorder.isRecording || knownAlprActive() || Prefs.overSpeedAlerts(this) || mapVisible || locating
+        // Frequent fixes while watching for known cameras (at highway speed a 20 s interval could skip right past one).
+        val fast = knownAlprActive() || Prefs.overSpeedAlerts(this) || mapVisible || locating
         val mode = when { locating -> 2; fast -> 1; else -> 0 }
         val lm = getSystemService(LOCATION_SERVICE) as LocationManager
         if (locationListening && (!wanted || mode != locationMode)) {
@@ -485,13 +481,10 @@ class ScanForegroundService : Service() {
         locationListening = false
     }
 
-    private fun logDetection(
-        mac: String, source: String, hit: Hit, now: Long, latitude: Double?, longitude: Double?, rssi: Int = 0
-    ) {
-        val tag = Prefs.gpsTaggingEnabled(this)
+    /** A match into the history, without where you were (positions are never kept with matches). */
+    private fun logDetection(mac: String, source: String, hit: Hit, now: Long, rssi: Int = 0) {
         val row = DetectionEntity(
             mac = mac, label = hit.label, source = source, rssi = rssi, timestamp = now,
-            latitude = if (tag) latitude else null, longitude = if (tag) longitude else null,
             category = hit.category.name, confidence = hit.confidence, evidence = hit.evidence
         )
         serviceScope.launch {
@@ -543,15 +536,16 @@ class ScanForegroundService : Service() {
 
     /**
      * The loud second warning (Settings > Known cameras): still over the limit ~5 s before a speed or red-light
-     * camera or a Waze police report that already warned. See [com.rfsentinel.app.limits.CloseWarning].
+     * camera, a Waze police report or a school zone that already warned - only the kinds in [sources] (Settings >
+     * Slow down siren for; empty while the warning is off). See [com.rfsentinel.app.limits.CloseWarning].
      */
-    private fun checkCloseWarning(loc: Location) {
-        if (!Prefs.closeWarning(this) || !loc.hasSpeed() || !gpsQuality(loc)) return
+    private fun checkCloseWarning(loc: Location, sources: Set<com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source>) {
+        if (sources.isEmpty() || !loc.hasSpeed() || !gpsQuality(loc)) return
         val spots = com.rfsentinel.app.alpr.UpcomingAlerts.current()
-        if (spots.none { it.close != null }) return
+        if (spots.none { it.closeFor(sources) }) return
         val now = System.currentTimeMillis()
         val road = roadLimit(loc)
-        val (spot, limit) = closeWarning.check(spots, loc.latitude, loc.longitude, loc.speed, road?.kmh,
+        val (spot, limit) = closeWarning.check(spots, sources, loc.latitude, loc.longitude, loc.speed, road?.kmh,
             Prefs.overSpeedDeltaKmh(this), now) ?: return
         val what = spot.close!!.what
         val kmh = (loc.speed * 3.6f).toInt()
@@ -584,9 +578,9 @@ class ScanForegroundService : Service() {
             "Transport for NSW school zones (CC BY 4.0)")
         NotificationHelper.sendMapAlert(this, "school:" + z.id, hit, lat = e.lat, lon = e.lon)
         com.rfsentinel.app.ui.CenterAlert.show(this, com.rfsentinel.app.ui.CenterAlert.Kind.SCHOOL, title, sz.now(z, time), if (e.inside) null else e.lat, if (e.inside) null else e.lon)
-        // Ahead: it waves on the map, and speeding into it gets the loud close warning.
+        // Ahead: it waves on the map, and speeding into it gets the loud close warning if it is on for school zones.
         if (!e.inside) com.rfsentinel.app.alpr.UpcomingAlerts.add("school:" + z.id, e.lat, e.lon,
-            close = com.rfsentinel.app.alpr.UpcomingAlerts.Close("School zone", z.limitKmh))
+            close = com.rfsentinel.app.alpr.UpcomingAlerts.Close(com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source.SCHOOL_ZONE, "School zone", z.limitKmh))
         android.util.Log.i("SchoolZone", title)
         AlertPlayer.play(this, com.rfsentinel.app.detect.Tier.STRONG, (if (e.inside) "School zone, " else "School zone ahead, ") + z.limitKmh)
     }
@@ -637,8 +631,8 @@ class ScanForegroundService : Service() {
             val approaching = prev != null && d < prev - 3
             val key = "alpr:" + cam.osmId
             val close = when (cam.type) {
-                com.rfsentinel.app.alpr.KnownCamera.Kind.SPEED -> com.rfsentinel.app.alpr.UpcomingAlerts.Close("Speed camera", cam.maxspeed)
-                com.rfsentinel.app.alpr.KnownCamera.Kind.RED_LIGHT -> com.rfsentinel.app.alpr.UpcomingAlerts.Close("Red light camera", cam.maxspeed)
+                com.rfsentinel.app.alpr.KnownCamera.Kind.SPEED -> com.rfsentinel.app.alpr.UpcomingAlerts.Close(com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source.SPEED_CAMERA, "Speed camera", cam.maxspeed)
+                com.rfsentinel.app.alpr.KnownCamera.Kind.RED_LIGHT -> com.rfsentinel.app.alpr.UpcomingAlerts.Close(com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source.RED_LIGHT_CAMERA, "Red light camera", cam.maxspeed)
                 else -> null
             }
             // Warned quietly while it was off your road: speaks once you're on its road (you turned into it).
@@ -685,8 +679,8 @@ class ScanForegroundService : Service() {
     // ---- History & housekeeping -----------------------------------------------
 
     /**
-     * Keeps the CPU awake for one short slice of periodic work (a status or
-     * trace update). The lock is never held between slices, so the phone
+     * Keeps the CPU awake for one short slice of periodic work (a status
+     * update). The lock is never held between slices, so the phone
      * can still deep-sleep.
      */
     private fun holdAwake() {
@@ -709,8 +703,6 @@ class ScanForegroundService : Service() {
                 val text = "Watching for cameras and speed limits" + (com.rfsentinel.app.sdr.SdrRadio.p25Hold?.let { " · holding P25 talkgroup $it" } ?: "")
                 NotificationHelper.updateServiceNotification(this@ScanForegroundService, text)
                 StatusWidget.updateAll(this@ScanForegroundService)
-                runCatching { TripRecorder.flush(this@ScanForegroundService) }
-                    .onFailure { Log.w(TAG, "Trace flush failed", it) }
             }
         }
     }
@@ -754,9 +746,7 @@ class ScanForegroundService : Service() {
         val off = alertsOff(hit.category)
         NotificationHelper.sendMapAlert(this, "cellchange", hit, com.rfsentinel.app.ui.CellTowersActivity::class.java, banner = AlertKind.BANNER !in off)
         AlertPlayer.play(this, hit.tier, "Cell tower changed", off = off)
-        val loc = lastLocation
-        logDetection("CELL " + serving.key, "CELL", hit, now, loc?.latitude, loc?.longitude,
-            rssi = serving.dbm ?: 0)
+        logDetection("CELL " + serving.key, "CELL", hit, now, rssi = serving.dbm ?: 0)
     }
 
     /**
@@ -834,12 +824,11 @@ class ScanForegroundService : Service() {
         radioDetection(hit, "RADIO " + e.mhz + " MHz", e.snrDb, now, "radio:" + e.freqHz, spoken, e.confidence >= threshold)
     }
 
-    /** A radio [hit] into the detection history (tagged with where you are), and alerted when [alert]. [talkgroup]: a P25
+    /** A radio [hit] into the detection history, and alerted when [alert]. [talkgroup]: a P25
      *  alert, which also follows Settings › RTL-SDR radio › Talkgroup alerts. */
     private fun radioDetection(hit: Hit, mac: String, rssi: Int, now: Long, key: String, spoken: String, alert: Boolean,
                                talkgroup: Boolean = false) {
-        val loc = lastLocation
-        logDetection(mac, "SDR", hit, now, loc?.latitude, loc?.longitude, rssi = rssi)
+        logDetection(mac, "SDR", hit, now, rssi = rssi)
         // Dismissed from the list (swiped left): logged, no alert.
         if (!alert || com.rfsentinel.app.data.AlertMutes.isMuted(this, key, now)) return
         val off = alertsOff(hit.category) + (if (talkgroup) Prefs.p25AlertsOff(this) else emptySet())
@@ -1033,18 +1022,7 @@ class ScanForegroundService : Service() {
         val hit = alert.hit
         if (!Prefs.categoryEnabled(this, hit.category)) return
         val now = System.currentTimeMillis()
-        val tag = Prefs.gpsTaggingEnabled(this)
-        // Logged where it was (the aircraft's own ADS-B position, the Waze report's spot), so its row opens the map there.
-        if (alert.log) serviceScope.launch {
-            AppDatabase.getInstance(this@ScanForegroundService).detectionDao().insert(
-                DetectionEntity(
-                    mac = alert.key.substringBefore(':').uppercase() + " " + alert.key.substringAfter(':'), label = hit.label,
-                    source = "ONLINE", rssi = 0, timestamp = now,
-                    latitude = if (tag) alert.lat else null, longitude = if (tag) alert.lon else null,
-                    category = hit.category.name, confidence = hit.confidence, evidence = hit.evidence
-                )
-            )
-        }
+        if (alert.log) logDetection(alert.key.substringBefore(':').uppercase() + " " + alert.key.substringAfter(':'), "ONLINE", hit, now)
         // An aircraft or Waze report hidden from the list (swiped left): logged, no alert.
         if (alert.level != com.rfsentinel.app.online.WazePolice.Level.LOG &&
             // A circling aircraft you asked to hear about (Settings) alerts below the threshold: it's never strong.
@@ -1074,7 +1052,7 @@ class ScanForegroundService : Service() {
 
     /**
      * GPS / Galileo / GLONASS / BeiDou jamming and spoofing signs ([GnssWatch]): heard
-     * whenever GPS is on (map, traces, camera warnings); it doesn't turn GPS on itself.
+     * whenever GPS is on (map, camera warnings); it doesn't turn GPS on itself.
      */
     private fun startGnssChecks() {
         val want = Prefs.categoryEnabled(this, Category.GNSS) && hasFineLocation()
@@ -1086,8 +1064,7 @@ class ScanForegroundService : Service() {
         if (!Prefs.categoryEnabled(this, Category.GNSS)) return
         val now = System.currentTimeMillis()
         val hit = Hit(Category.GNSS, a.title, a.confidence, a.detail, "Phone satellite receiver (heuristic, not proof)")
-        val loc = lastLocation
-        logDetection("GNSS " + a.key, "GNSS", hit, now, loc?.latitude, loc?.longitude)
+        logDetection("GNSS " + a.key, "GNSS", hit, now)
         if (a.confidence >= Prefs.alertThreshold(this, hit.category)) {
             val off = alertsOff(hit.category)
             NotificationHelper.sendMapAlert(this, "gnss:" + a.key, hit, com.rfsentinel.app.ui.GnssActivity::class.java, banner = AlertKind.BANNER !in off)
@@ -1101,8 +1078,7 @@ class ScanForegroundService : Service() {
         lastCellAlert[a.key] = now
         CellMonitor.lastAnomaly = now to a
         val hit = Hit(Category.CELL_ANOMALY, a.title, a.confidence, a.detail, "Android cell info (heuristic, not proof)")
-        val loc = lastLocation
-        logDetection("CELL " + a.key.substringAfter(':'), "CELL", hit, now, loc?.latitude, loc?.longitude)
+        logDetection("CELL " + a.key.substringAfter(':'), "CELL", hit, now)
         if (a.confidence >= Prefs.alertThreshold(this, hit.category)) {
             val off = alertsOff(hit.category)
             NotificationHelper.sendMapAlert(this, "cell:" + a.key, hit, com.rfsentinel.app.ui.DetectionLogActivity::class.java, banner = AlertKind.BANNER !in off)
@@ -1173,10 +1149,6 @@ class ScanForegroundService : Service() {
         }
     }
 
-    private fun updateLocationOnMain() {
-        android.os.Handler(Looper.getMainLooper()).post { updateLocationUpdates() }
-    }
-
     private fun refreshTile() {
         TileService.requestListeningState(this, ComponentName(this, ScanTileService::class.java))
     }
@@ -1191,18 +1163,11 @@ class ScanForegroundService : Service() {
         if (gnssWatching) { GnssWatch.stop(this, gnssListener); gnssWatching = false }
         if (onlineWatchLazy.isInitialized()) onlineWatch.stop() // not built just to be stopped
         if (locationListening) stopLocationUpdates(getSystemService(LOCATION_SERVICE) as LocationManager)
-        AlertPlayer.stopIntro()
         serviceScope.cancel()
         pipelineThread.quitSafely()
         cellMonitor?.close()
         com.rfsentinel.app.ui.ThreatBubble.hide(this)
         com.rfsentinel.app.ui.FloatingMap.hide(this)
-        // The trace is taken synchronously, so a scan restarted right away (new trace) can't reuse it; written after.
-        val trip = TripRecorder.detach() // stopping the scanner ends the trace recording too
-        val app = application as RFSentinelApp
-        app.appScope.launch {
-            trip?.let { runCatching { TripRecorder.persist(app, it) }.onFailure { e -> Log.w(TAG, "Trace save failed", e) } }
-        }
         wakeLock?.let { if (it.isHeld) it.release() }
         Prefs.setStartedByCar(this, false)
         lastFix = null // only true while scanning: kept, it would pass for your position hours later

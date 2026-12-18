@@ -21,6 +21,7 @@ import androidx.appcompat.widget.AppCompatSpinner
 import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.rfsentinel.app.R
+import com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source as CloseSource
 import com.rfsentinel.app.data.AppDatabase
 import com.rfsentinel.app.databinding.ActivitySettingsBinding
 import com.rfsentinel.app.detect.Category
@@ -361,10 +362,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private val sectionIcons = mapOf(
         "general" to R.drawable.ic_settings, "appearance" to R.drawable.ic_set_palette, "detect" to R.drawable.ic_set_visibility,
-        "scanning" to R.drawable.ic_tile_scan, "autostart" to R.drawable.ic_set_power,
+        "autostart" to R.drawable.ic_set_power,
         "cameras" to R.drawable.ic_set_camera, "cell" to R.drawable.ic_car_tower, "alerts" to R.drawable.ic_set_bell,
         "voice" to R.drawable.ic_car_voice, "overlay" to R.drawable.ic_set_overlay, "map" to R.drawable.ic_map,
-        "navigation" to R.drawable.ic_nav_navigation, "location" to R.drawable.ic_nav_place,
+        "navigation" to R.drawable.ic_nav_navigation,
         "radio" to R.drawable.ic_set_antenna,
         "data" to R.drawable.ic_set_storage, "more" to R.drawable.ic_set_info
     )
@@ -408,15 +409,11 @@ class SettingsActivity : AppCompatActivity() {
                 "• Call out again: speaks at 1 km, 500 m and 200 m as a report gets closer (voice alerts on, or in the car).\n" +
                 "• Each kind of report has its own level: sound and voice, notification only, or silent (list and map only).\n" +
                 "• Menu › Check Waze now checks right now. Waze status shows what is sent, and when."),
-        Section("scanning", binding.headerScanning, binding.sectionScanning,
-            "Background scanning: lets the scan keep running with the screen off."),
         Section("autostart", binding.headerAutoStart, binding.sectionAutoStart,
             "When the phone starts: begins scanning after a reboot.\n\n" +
                 "When the app opens: begins scanning each time you open the app, so camera and other alerts are on " +
                 "without tapping Start. Stopping it by hand keeps it stopped until the app is opened again.\n\n" +
-                "In the car: starts scanning when ESMER TRAFFIC opens on the Android Auto screen and stops when you leave.\n\n" +
-                "Record a trace in the car: records a GPS trace from the moment Android Auto connects until you leave, " +
-                "then saves it with your other traces."),
+                "In the car: starts scanning when ESMER TRAFFIC opens on the Android Auto screen and stops when you leave."),
         Section("cameras", binding.headerCameras, binding.sectionCameras,
             "Plate-reader and speed / red-light camera positions come from OpenStreetMap.\n\n" +
                 "Download automatically: fetches the cameras of the map area you look at (the Overpass server sees that area, like map tiles).\n\n" +
@@ -447,8 +444,7 @@ class SettingsActivity : AppCompatActivity() {
                 "Radar-detector sound (off by default): radar-detector alert sounds instead of the plain beeps - " +
                 "by strength (effect 1 strong, 2 probable, 3 weak, 4 following) or always the effect you pick - then " +
                 "the short voice says what it is (\"Speed camera\"). " +
-                "\"GPS connected\" when the GPS locks (can be turned off); optional start beep (power-on sweep) when a scan starts, off by default.\n\n" +
-                "Intro sound (off by default): plays when a scan starts."),
+                "\"GPS connected\" when the GPS locks (can be turned off); optional start beep (power-on sweep) when a scan starts, off by default."),
         Section("voice", binding.headerVoice, binding.sectionVoice,
             "Speaks each alert, for example while driving. Short alerts say just the type " +
                 "(\"Police\", \"Speed camera, 50\").\n\n" +
@@ -502,9 +498,6 @@ class SettingsActivity : AppCompatActivity() {
                 "Not included: live traffic (the arrival time starts from the route's usual driving time and then follows how you really " +
                 "drive), speed limits and offline routes.\n\n" +
                 "Home, Work, starred and recent places are kept on this phone only."),
-        Section("location", binding.headerLocation, binding.sectionLocation,
-            "Traces: records your route while scanning. Recorded traces lists them, to view on the map.\n\n" +
-                "Saving the GPS position with matches is privacy-sensitive: the log then shows where you were. It also lets the map remember where it last looked, so it can open there before the GPS answers."),
         Section("radio", binding.headerRadio, binding.sectionRadio,
             "An RTL-SDR dongle or a HackRF on USB notices two-way radios transmitting nearby, from signal strength only - nothing is " +
                 "decoded or recorded. Needs Two-way radio on (What to detect).\n\n" +
@@ -669,7 +662,7 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 .setPositiveButton("OK") { _, _ -> Prefs.setAlertSoundStyle(this, picked); show() }
                 .setNegativeButton("Cancel", null)
-                .setOnDismissListener { com.rfsentinel.app.util.AlertPlayer.stopPreview(false) }
+                .setOnDismissListener { com.rfsentinel.app.util.AlertPlayer.stopPreview() }
                 .show()
         }
         box.addView(button, box.indexOfChild(binding.soundSwitch) + 1)
@@ -730,15 +723,41 @@ class SettingsActivity : AppCompatActivity() {
         section.addView(delta, at++)
         section.addView(minLabel, at++)
         section.addView(minSpeed, at++)
+        // Slow down siren for: which kinds of spot sound it. Built here: the screen's layout has no room left for view ids.
+        val sirenLabel = TextView(this, null, 0, R.style.SettingsLabel).apply {
+            text = "Slow down siren for"
+            setPadding(dp(24), paddingTop, paddingRight, paddingBottom)
+        }
+        val sirenFor = CloseSource.entries.map { source ->
+            SwitchMaterial(this).apply {
+                text = when (source) {
+                    CloseSource.SPEED_CAMERA -> "Speed cameras"
+                    CloseSource.RED_LIGHT_CAMERA -> "Red-light cameras"
+                    CloseSource.WAZE_POLICE -> "Waze police"
+                    CloseSource.SCHOOL_ZONE -> "School zones"
+                }
+                bindLive(Prefs.closeWarningFor(this@SettingsActivity, source)) { Prefs.setCloseWarningFor(this@SettingsActivity, source, it) }
+            }
+        }
+        fun sirenEnable(on: Boolean) { sirenFor.forEach { it.isEnabled = on }; sirenLabel.alpha = if (on) 1f else 0.5f }
         val close = SwitchMaterial(this).apply {
             text = "Loud warning if speeding 5 s before a camera or police"
-            bindLive(Prefs.closeWarning(this@SettingsActivity)) { Prefs.setCloseWarning(this@SettingsActivity, it) }
+            bindLive(Prefs.closeWarning(this@SettingsActivity)) { on -> Prefs.setCloseWarning(this@SettingsActivity, on); sirenEnable(on) }
         }
+        sirenEnable(close.isChecked)
         section.addView(close, at++)
-        info(close, "A second warning, about 5 seconds before a speed or red-light camera (or a police report from Waze, " +
-            "including their mobile speed cameras) that already warned, if you are still over the limit by more than the " +
-            "margin above. The limit is the camera's own when it's mapped, else the road's. It's a loud siren, unlike every " +
-            "other alert, whatever alert sound you chose, then \"Slow down!\". Only the mute or snooze keeps it quiet.")
+        info(close, "A second warning, about 5 seconds before a speed or red-light camera, a police report from Waze " +
+            "(including their mobile speed cameras) or a school zone that already warned, if you are still over the limit by " +
+            "more than the margin above. Which of these sound it is chosen just below. The limit is the camera's own when " +
+            "it's mapped, else the road's. It's a loud siren, unlike every other alert, whatever alert sound you chose, then " +
+            "\"Slow down!\". Only the mute or snooze keeps it quiet.")
+        section.addView(sirenLabel, at++)
+        info(sirenLabel, "Which spots the loud \"Slow down!\" warning sounds for. Turn one off and that spot still gets its " +
+            "own alert as before (banner, voice, map), just no siren when you're still speeding near it. A speed or red-light " +
+            "camera inside a school zone is still a camera: the camera switch decides. Waze police includes their mobile " +
+            "speed cameras. School zones are off unless you turn them on.")
+        for (sw in sirenFor) section.addView(sw, at++, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(24) })
         val test = android.widget.Button(this, null, 0, R.style.SettingsTextButton).apply {
             text = "Test loud warning"
             setOnClickListener {
@@ -775,7 +794,8 @@ class SettingsActivity : AppCompatActivity() {
         section.addView(schoolAlerts, at++)
         info(schoolAlerts, "Warns as you approach or enter a NSW school zone while it's running: its hours (usually 8:00-9:30 am " +
             "and 2:30-4:00 pm) on school days only - the built-in Transport for NSW term dates know the school holidays. " +
-            "Speeding into one gets the loud warning too. New term dates are fetched from Transport for NSW monthly; if they " +
+            "Speeding into one can also get the loud \"Slow down!\" warning: turn on School zones under Slow down siren " +
+            "for (off by default). New term dates are fetched from Transport for NSW monthly; if they " +
             "ever run out, zones count as running every weekday.")
         val schoolMap = SwitchMaterial(this).apply {
             text = "Show school zones on the map"
@@ -993,12 +1013,10 @@ class SettingsActivity : AppCompatActivity() {
             "Compact: smaller text and spacing, about a third more rows.\n\nDense: two lines a row, the address and details " +
             "on one line, for the most rows.\n\nAlerts keep their colour and flash at every size.")
         info(binding.bannerLabel, "A picture across the header of the styled themes (a logo or artwork you own). Your custom themes have their own banner, set in the theme maker.")
-        info(binding.batteryButton, "Opens Android's battery settings: set ESMER TRAFFIC to Unrestricted so scanning keeps going with the screen off.")
         info(binding.carAutoSwitch, "Starts scanning when the phone connects to Android Auto, and stops when you leave.")
         info(binding.carMessagesSwitch, "While the phone is on Android Auto, each alert shows on the car screen as a message " +
             "from ESMER TRAFFIC, with a notification sound from the car. Turn this off to keep the car screen clear: the alert " +
             "sound, the spoken alert and the app's own car screens still work, and nothing goes to the phone's notifications either.")
-        info(binding.carRecordSwitch, "Records a GPS trace when the phone connects to Android Auto, and saves it when you leave. Starts scanning too if it isn't running. A trace you started yourself is never stopped.")
         info(binding.thresholdLabel, "Weak: every match, more false alarms.\n\nProbable: recommended.\n\nStrong only: the fewest alerts.")
         binding.thresholdMedium.text = tagged("Probable", "recommended")
         info(binding.alertVolumeLabel, "Which volume the alert sounds and the alert voice follow on the phone. " +
@@ -2124,9 +2142,6 @@ class SettingsActivity : AppCompatActivity() {
             binding.mapCctvPrivateSwitch.isEnabled = on
         }
         binding.mapCctvPrivateSwitch.setOnCheckedChangeListener { _, on -> Prefs.setCctvPrivate(this, on) }
-        binding.mapTracesButton.setOnClickListener {
-            startActivity(Intent(this, com.rfsentinel.app.ui.TripsActivity::class.java))
-        }
         binding.mapDeleteCamerasButton.setOnClickListener {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Delete downloaded cameras?")
@@ -2297,9 +2312,6 @@ class SettingsActivity : AppCompatActivity() {
         view.shownIf(text.isNotBlank())
     }
 
-    /** True while the "Test intro" button's intro plays. */
-    private var introTesting = false
-
     private val detectorEffectNames = arrayOf(
         "By strength (1 strong, 2 probable, 3 weak, 4 following)",
         "Effect 1", "Effect 2", "Effect 3", "Effect 4"
@@ -2324,7 +2336,7 @@ class SettingsActivity : AppCompatActivity() {
                 updateDetectorEffectButton()
             }
             .setNegativeButton("Cancel", null)
-            .setOnDismissListener { com.rfsentinel.app.util.AlertPlayer.stopPreview(false) }
+            .setOnDismissListener { com.rfsentinel.app.util.AlertPlayer.stopPreview() }
             .show()
     }
 
@@ -2812,11 +2824,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.bootSwitch.isChecked = Prefs.autoStartOnBoot(this)
         binding.openStartSwitch.isChecked = Prefs.autoStartOnOpen(this)
         binding.carAutoSwitch.isChecked = Prefs.carAutoStart(this)
-        binding.carRecordSwitch.isChecked = Prefs.carAutoRecord(this)
-        binding.batteryButton.setOnClickListener {
-            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-                .onFailure { Toast.makeText(this, "Open Android Settings > Apps > ESMER TRAFFIC > Battery", Toast.LENGTH_LONG).show() }
-        }
 
         // Categories
         for (c in Category.entries) {
@@ -2860,18 +2867,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.detectorSoundSwitch.isChecked = Prefs.detectorSound(this)
         binding.startupSweepSwitch.isChecked = Prefs.startupSweep(this)
         binding.gpsVoiceSwitch.isChecked = Prefs.gpsVoice(this)
-        binding.scanIntroSwitch.isChecked = Prefs.scanIntro(this)
         updateDetectorEffectButton()
         binding.detectorEffectButton.isEnabled = binding.detectorSoundSwitch.isChecked
         binding.detectorSoundSwitch.setOnCheckedChangeListener { _, on -> binding.detectorEffectButton.isEnabled = on }
         binding.detectorEffectButton.setOnClickListener { chooseDetectorEffect() }
-        binding.testIntroButton.setOnClickListener {
-            introTesting = com.rfsentinel.app.util.AlertPlayer.testIntro(this) {
-                introTesting = false
-                binding.testIntroButton.text = "Test intro"
-            }
-            binding.testIntroButton.text = if (introTesting) "Stop intro" else "Test intro"
-        }
         binding.voiceSwitch.isChecked = Prefs.voiceEnabled(this)
         binding.shortVoiceSwitch.isChecked = Prefs.shortVoice(this)
         setupVoiceControls()
@@ -2939,11 +2938,8 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        // Location
         updateSdrStatus()
         binding.allLogsButton.setOnClickListener { exportSdrLog() }
-        binding.gpsSwitch.isChecked = Prefs.gpsTaggingEnabled(this)
-        binding.autoRecordSwitch.isChecked = Prefs.autoRecordTrace(this)
         binding.screenModeGroup.checkIndex(Prefs.screenMode(this).ordinal)
         binding.knownAlprSwitch.isChecked = Prefs.knownAlprAlerts(this)
         binding.cellChangeSwitch.isChecked = Prefs.cellChangeAlerts(this)
@@ -3063,9 +3059,8 @@ class SettingsActivity : AppCompatActivity() {
     override fun onPause() {
         if (restored) { super.onPause(); return }
         saveSecrets()
-        // Leaving Settings ends any sound preview (not an intro played by a starting scan).
-        com.rfsentinel.app.util.AlertPlayer.stopPreview(stopIntro = introTesting)
-        if (introTesting) { introTesting = false; binding.testIntroButton.text = "Test intro" }
+        // Leaving Settings ends any sound preview.
+        com.rfsentinel.app.util.AlertPlayer.stopPreview()
         super.onPause()
         if (loaded) save()
     }
@@ -3074,7 +3069,6 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setAutoStartOnBoot(this, binding.bootSwitch.isChecked)
         Prefs.setAutoStartOnOpen(this, binding.openStartSwitch.isChecked)
         Prefs.setCarAutoStart(this, binding.carAutoSwitch.isChecked)
-        Prefs.setCarAutoRecord(this, binding.carRecordSwitch.isChecked)
 
         categorySwitches.forEach { (c, sw) -> Prefs.setCategoryEnabled(this, c, sw.isChecked) }
         mappedCamerasSwitch?.let { if (moved(it)) Prefs.setMappedCameras(this, it.isChecked) }
@@ -3089,7 +3083,6 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setDetectorSound(this, binding.detectorSoundSwitch.isChecked)
         Prefs.setStartupSweep(this, binding.startupSweepSwitch.isChecked)
         Prefs.setGpsVoice(this, binding.gpsVoiceSwitch.isChecked)
-        Prefs.setScanIntro(this, binding.scanIntroSwitch.isChecked)
         Prefs.setVibrateEnabled(this, binding.vibrateSwitch.isChecked)
         Prefs.setCarMessages(this, binding.carMessagesSwitch.isChecked)
         Prefs.setVoiceEnabled(this, binding.voiceSwitch.isChecked)
@@ -3100,8 +3093,6 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setFloatingMap(this, binding.floatingMapSwitch.isChecked)
         if (!binding.floatingMapSwitch.isChecked) com.rfsentinel.app.ui.FloatingMap.hide(this)
 
-        Prefs.setGpsTaggingEnabled(this, binding.gpsSwitch.isChecked)
-        Prefs.setAutoRecordTrace(this, binding.autoRecordSwitch.isChecked)
         Prefs.setScreenMode(this, Prefs.ScreenMode.entries.getOrElse(binding.screenModeGroup.checkedIndex) { Prefs.ScreenMode.ON_WHILE_CHARGING })
         com.rfsentinel.app.ui.ScreenAwake.apply(this)
         Prefs.setKnownAlprAlerts(this, binding.knownAlprSwitch.isChecked)

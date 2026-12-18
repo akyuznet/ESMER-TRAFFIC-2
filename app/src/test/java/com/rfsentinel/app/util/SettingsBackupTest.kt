@@ -154,15 +154,14 @@ class SettingsBackupTest {
 
     @Test
     fun theMapTakesYouBackOnlyWhileDrivingAndAfterTenQuietSeconds() {
-        fun go(enabled: Boolean = true, following: Boolean = false, live: Boolean = true, guiding: Boolean = false, speed: Float = 10f,
-               card: Boolean = false, idle: Long = 11_000L) = MapFragment.shouldRecenter(enabled, following, live, guiding, speed, card, idle)
+        fun go(enabled: Boolean = true, following: Boolean = false, guiding: Boolean = false, speed: Float = 10f,
+               card: Boolean = false, idle: Long = 11_000L) = MapFragment.shouldRecenter(enabled, following, guiding, speed, card, idle)
         assertTrue("moving, left alone for 11 s", go())
         assertTrue("guided, even when stopped at a light", go(guiding = true, speed = 0f))
         assertFalse("not yet", go(idle = 9_000L))
         assertFalse("parked and browsing", go(speed = 0f))
         assertFalse("switched off", go(enabled = false))
         assertFalse("already following", go(following = true))
-        assertFalse("a saved trace", go(live = false))
         assertFalse("looking at a place", go(card = true))
     }
 }

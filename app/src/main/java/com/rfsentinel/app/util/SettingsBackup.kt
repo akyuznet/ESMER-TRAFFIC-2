@@ -12,7 +12,7 @@ import java.io.InputStream
  * positions and your custom themes (with their banners and fonts), as one JSON file you keep. Left out on
  * purpose: API keys and other secrets (they never leave the phone's secure store), the "I accept the risk" acknowledgements
  * (asked again), recent places, snoozes and other short-lived state, where the map last looked, and
- * detections and traces (those have their own export).
+ * the match history (it has its own export).
  *
  * Restoring asks which [Section]s to take, so a file can bring back just the themes, or everything but them.
  *
@@ -38,7 +38,7 @@ object SettingsBackup {
     private val parts = listOf(
         Part("rf_sentinel_prefs", Section.SETTINGS, skip = setOf(
             // Short-lived state and where you were.
-            "alerts_snoozed_until", "last_update_check", "map_center", "map_zoom", "deflock_updated", "started_by_car", "recording_by_car",
+            "alerts_snoozed_until", "last_update_check", "map_center", "map_zoom", "deflock_updated", "started_by_car",
             // Acknowledgements that must be given again, and folder access that does not carry over.
             "waze_accepted", "waze_direct_accepted")),
         Part("nav_places", Section.PLACES, only = setOf("nav_home", "nav_work", "nav_favorites")),

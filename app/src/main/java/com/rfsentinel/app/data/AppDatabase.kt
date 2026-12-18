@@ -9,6 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
+        // The trace tables are kept only so the schema (and its version) stays as it was: nothing uses them now (see TripEntity).
         DetectionEntity::class, TripEntity::class, TripPointEntity::class
     ],
     version = 11,
@@ -16,7 +17,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun detectionDao(): DetectionDao
-    abstract fun tripDao(): TripDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null

@@ -396,49 +396,6 @@ class AircraftRadarView @JvmOverloads constructor(context: Context, attrs: Attri
     }
 }
 
-/** A trace's route as an outline (north up, kept to its own shape). */
-class RouteOutlineView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
-    private var points: List<Pair<Double, Double>> = emptyList()
-    private var color = ChipStyle.accent(context).first
-    private val ink = ChipStyle.onSurface(context)
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
-
-    fun set(points: List<Pair<Double, Double>>, color: Int) {
-        this.points = points; this.color = color
-        contentDescription = if (points.size < 2) "No route" else "Route"
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val pad = 6 * dp
-        if (points.size < 2) {
-            line.color = alpha(ink, 0x40); line.strokeWidth = 2 * dp
-            canvas.drawLine(pad, height / 2f, width - pad, height / 2f, line)
-            return
-        }
-        val lat0 = points.sumOf { it.first } / points.size
-        val k = cos(Math.toRadians(lat0))
-        val minX = points.minOf { it.second } * k; val maxX = points.maxOf { it.second } * k
-        val minY = points.minOf { it.first }; val maxY = points.maxOf { it.first }
-        val span = maxOf(maxX - minX, maxY - minY, 1e-6)
-        val scale = min((width - 2 * pad) / (maxX - minX).coerceAtLeast(span * 0.05), (height - 2 * pad) / (maxY - minY).coerceAtLeast(span * 0.05))
-        val ox = pad + ((width - 2 * pad) - (maxX - minX) * scale) / 2
-        val oy = pad + ((height - 2 * pad) - (maxY - minY) * scale) / 2
-        fun x(lon: Double) = (ox + (lon * k - minX) * scale).toFloat()
-        fun y(lat: Double) = (oy + (maxY - lat) * scale).toFloat()
-        path.reset()
-        points.forEachIndexed { i, p -> if (i == 0) path.moveTo(x(p.second), y(p.first)) else path.lineTo(x(p.second), y(p.first)) }
-        line.color = color; line.strokeWidth = 2.5f * dp
-        canvas.drawPath(path, line)
-        dot.color = color
-        canvas.drawCircle(x(points.first().second), y(points.first().first), 3.5f * dp, dot)
-        dot.color = ink
-        canvas.drawCircle(x(points.last().second), y(points.last().first), 3.5f * dp, dot)
-    }
-}
-
 /** Small bars, one per entry, each with its own colour (a timeline of checks); a stub where a value is 0. */
 class MiniBarsView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     private var values = FloatArray(0)

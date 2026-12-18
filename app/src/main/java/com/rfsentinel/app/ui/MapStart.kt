@@ -21,16 +21,13 @@ object MapStart {
     data class View(val lat: Double, val lon: Double, val zoom: Double, val fresh: Boolean)
 
     /**
-     * The newest of the known [fixes] (the running scan's, the system's last known), else the place the map
-     * last looked ([saved], remembered only with GPS tagging on). [savedZoom] is reused when it is a
-     * sensible street-to-city zoom; null when nothing at all is known.
+     * The newest of the known [fixes] (the running scan's, the system's last known). [savedZoom] is reused when
+     * it is a sensible street-to-city zoom; null when no position is known (the map never keeps where it looked).
      */
-    fun pick(fixes: List<Fix?>, saved: Pair<Double, Double>?, savedZoom: Double?, now: Long): View? {
+    fun pick(fixes: List<Fix?>, savedZoom: Double?, now: Long): View? {
         val zoom = savedZoom?.takeIf { it in 11.0..19.0 } ?: DEFAULT_ZOOM
-        val newest = fixes.filterNotNull().filter { !isOrigin(it.lat, it.lon) }.maxByOrNull { it.timeMs }
-        if (newest != null) return View(newest.lat, newest.lon, zoom, fresh = now - newest.timeMs <= FRESH_MS)
-        if (saved != null && !isOrigin(saved.first, saved.second)) return View(saved.first, saved.second, zoom, fresh = false)
-        return null
+        val newest = fixes.filterNotNull().filter { !isOrigin(it.lat, it.lon) }.maxByOrNull { it.timeMs } ?: return null
+        return View(newest.lat, newest.lon, zoom, fresh = now - newest.timeMs <= FRESH_MS)
     }
 
     /**
@@ -43,11 +40,11 @@ object MapStart {
     data class Camera(val lat: Double, val lon: Double, val zoom: Double, val fresh: Boolean)
 
     /** [pick] as the map's camera: your area at street zoom, else a world view when nothing is known. */
-    fun camera(fixes: List<Fix?>, saved: Pair<Double, Double>?, savedZoom: Double?, now: Long): Camera =
-        pick(fixes, saved, savedZoom, now)?.let { Camera(it.lat, it.lon, it.zoom - VECTOR_SHIFT, it.fresh) }
+    fun camera(fixes: List<Fix?>, savedZoom: Double?, now: Long): Camera =
+        pick(fixes, savedZoom, now)?.let { Camera(it.lat, it.lon, it.zoom - VECTOR_SHIFT, it.fresh) }
             ?: Camera(30.0, 0.0, WORLD_ZOOM - VECTOR_SHIFT, fresh = false)
 
-    /** The vector map's zoom as it is saved (the classic levels, so a saved view means the same scale). */
+    /** The vector map's zoom as it is saved (the classic levels, so a saved zoom means the same scale). */
     fun savedZoom(vectorZoom: Double) = vectorZoom + VECTOR_SHIFT
 
     /** (0, 0) is what a missing position looks like; it is never a real place to start from. */

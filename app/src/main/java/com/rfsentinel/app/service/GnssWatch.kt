@@ -15,7 +15,7 @@ import com.rfsentinel.app.detect.GnssAnalyzer
 /**
  * Listens to the phone's satellite receiver (every system: GPS, GLONASS, Galileo, BeiDou,
  * QZSS, NavIC, SBAS) for [GnssAnalyzer]. It doesn't turn the GPS on by itself: it hears
- * the satellites whenever something else uses GPS (the map, a trace, camera warnings, or
+ * the satellites whenever something else uses GPS (the map, camera warnings, or
  * the satellite screen, which asks for GPS while it's open). Users are counted, so the
  * scanner and the screen can share it.
  */

@@ -5,7 +5,7 @@ import android.view.MenuItem
 import androidx.appcompat.app.AppCompatActivity
 
 /**
- * The map full screen: a saved trace (Traces), a place to look at (a cell tower, a Waze report),
+ * The map full screen: a place to look at (a cell tower, a Waze report),
  * or the live map from a notification or the floating map. The map itself is [MapFragment],
  * the same one the main screen's Map view shows.
  */
@@ -13,7 +13,6 @@ class MapActivity : AppCompatActivity() {
 
     companion object {
         const val HEADING_MIN_SPEED_MS = MapFragment.HEADING_MIN_SPEED_MS
-        const val EXTRA_TRIP_ID = MapFragment.EXTRA_TRIP_ID
         /** Open the map centred here (e.g. a cell tower), without following your position. */
         const val EXTRA_CENTER_LAT = MapFragment.EXTRA_CENTER_LAT
         const val EXTRA_CENTER_LON = MapFragment.EXTRA_CENTER_LON
@@ -49,7 +48,7 @@ class MapActivity : AppCompatActivity() {
             val key = mac.takeIf { ' ' in it }?.let { it.substringBefore(' ').lowercase() + ":" + it.substringAfter(' ') } ?: return false
             val intent = onlineIntent(activity, key, lat, lon) ?: return false
             if (lat == null && !onlineIsLive(key)) android.widget.Toast.makeText(activity,
-                "Its position wasn't saved (GPS tagging off) and it's no longer current", android.widget.Toast.LENGTH_LONG).show()
+                "Its position wasn't saved and it's no longer current", android.widget.Toast.LENGTH_LONG).show()
             else activity.startActivity(intent)
             return true
         }

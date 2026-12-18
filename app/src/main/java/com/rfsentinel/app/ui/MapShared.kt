@@ -9,7 +9,7 @@ import com.rfsentinel.app.util.Prefs
 import java.util.Locale
 
 /*
- * What the map ([MapFragment] / [RfMap]) and its saved-trace view share: the filter chips, the
+ * What the map ([MapFragment] / [RfMap]) and the screens around it share: the filter chips, the
  * dialogs that open when something is tapped, and the shapes drawn around things.
  */
 

@@ -10,7 +10,7 @@ import org.maplibre.android.RenderingEngine
  * pauses normally, [disarm]). If the next launch finds the mark still there the app died in it, and [recover]
  * steps down once at a time: the first time it makes the OpenFreeMap map use the OpenGL renderer instead of
  * Vulkan (a phone that claims Vulkan but cannot run it), after that it reports [Recovery.MAP_OFF]: the full screen
- * map and trip history ask before starting the map, the floating map is switched off. The main screen always
+ * map asks before starting the map, the floating map is switched off. The main screen always
  * opens on the map.
  *
  * (A phone whose graphics or native map libraries cannot run the map would otherwise crash again each time

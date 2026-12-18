@@ -20,8 +20,7 @@ object VisualMode {
         SATELLITES("gnss", "Satellites"),
         CELLS("cells", "Cell towers"),
         WAZE("waze", "Waze status"),
-        AIRCRAFT("aircraft", "Aircraft"),
-        TRIPS("trips", "Recorded traces")
+        AIRCRAFT("aircraft", "Aircraft")
     }
 
     private const val PREFS = "rf_sentinel_prefs"

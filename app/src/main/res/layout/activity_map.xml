@@ -162,14 +162,14 @@
                 android:textColor="#FFFFFF"
                 android:textSize="13sp" />
 
-            <!-- Hides the recording banner (the trace keeps recording; the record button still shows it). -->
+            <!-- Hides the download line (camera download progress, the CCTV line). -->
             <ImageButton
                 android:id="@+id/statusDismiss"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:layout_gravity="top|end"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Hide the recording banner"
+                android:contentDescription="Hide the download line"
                 android:padding="14dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_nav_close"
@@ -285,7 +285,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Bottom: follow button, filter chips, controls -->
+    <!-- Bottom: follow button, place card, arrival bar, filter chips -->
     <LinearLayout
         android:id="@+id/bottomPanel"
         android:layout_width="match_parent"
@@ -548,37 +548,6 @@
             app:singleLine="true"
             app:singleSelection="true" />
     </HorizontalScrollView>
-
-    <!-- Bottom controls -->
-    <LinearLayout
-        android:id="@+id/controls"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="?android:attr/colorBackground"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="8dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="6dp">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/recordButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1.3"
-            android:text="Record trace"
-            app:icon="@drawable/ic_record" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/tracesButton"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Traces" />
-    </LinearLayout>
     </LinearLayout>
 
     <!-- Your speed and the posted limit, bottom left just above the bottom panels (placed in code, placeGauge). -->
@@ -590,7 +559,7 @@
         android:layout_marginStart="10dp"
         android:visibility="gone" />
 
-    <!-- On the main screen: Record / Traces as round buttons on the map (the bar above is hidden). -->
+    <!-- On the main screen: search, map settings, light / dark and full screen as a row of round buttons on the map (moved here in code). -->
     <LinearLayout
         android:id="@+id/compactControls"
         android:layout_width="wrap_content"
@@ -599,24 +568,5 @@
         android:layout_marginStart="10dp"
         android:layout_marginBottom="8dp"
         android:orientation="horizontal"
-        android:visibility="gone">
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/recordFab"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:contentDescription="Record trace"
-            android:src="@drawable/ic_record"
-            app:fabSize="mini" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/tracesFab"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:contentDescription="Traces"
-            android:src="@drawable/ic_car_history"
-            app:fabSize="mini" />
-
-    </LinearLayout>
+        android:visibility="gone" />
 </FrameLayout>

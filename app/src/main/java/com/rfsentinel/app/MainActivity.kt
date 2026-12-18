@@ -674,7 +674,6 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             R.id.action_export -> { Exporter.showExportMenu(this); true }
-            R.id.action_traces -> { startActivity(Intent(this, com.rfsentinel.app.ui.TripsActivity::class.java)); true }
             R.id.action_history -> { startActivity(Intent(this, com.rfsentinel.app.ui.HistoryActivity::class.java)); true }
             // Like a radar detector's mute: a tap snoozes for the set length; muted or snoozed, a tap brings the sound back.
             R.id.action_mute -> {

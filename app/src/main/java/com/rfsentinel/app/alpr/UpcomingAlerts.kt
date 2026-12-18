@@ -10,13 +10,20 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object UpcomingAlerts {
     data class Spot(val key: String, val lat: Double, val lon: Double, val since: Long, val closestM: Double = Double.MAX_VALUE,
-                    val close: Close? = null)
+                    val close: Close? = null) {
+        /** True when the close warning watches this spot: it has [close] info and the warning is on for its kind. */
+        fun closeFor(sources: Set<Close.Source>): Boolean = close != null && close.source in sources
+    }
 
     /**
      * What the close warning ([com.rfsentinel.app.limits.CloseWarning]) says about a spot that enforces speed - a
-     * speed or red-light camera, a police report: "Slow down! [what]". [limitKmh]: the camera's own limit, when mapped.
+     * speed or red-light camera, a police report, a school zone: "Slow down! [what]". [limitKmh]: the camera's own
+     * limit, when mapped. [source]: what kind of spot it is, for Settings > Slow down siren for.
      */
-    data class Close(val what: String, val limitKmh: Int? = null)
+    data class Close(val source: Source, val what: String, val limitKmh: Int? = null) {
+        /** The kinds of spot the close warning can sound for; each has its own switch in Settings. */
+        enum class Source { SPEED_CAMERA, RED_LIGHT_CAMERA, WAZE_POLICE, SCHOOL_ZONE }
+    }
 
     private val spots = ConcurrentHashMap<String, Spot>()
     /** Spots that went (passed, or timed out), and when. */
@@ -64,8 +71,11 @@ object UpcomingAlerts {
         return spots.values.toList()
     }
 
-    /** True while a spot the close warning watches is ahead (the GPS then gives a fix every second). */
-    fun anyClose(): Boolean = spots.values.any { it.close != null }
+    /**
+     * True while a spot the close warning watches is ahead (the GPS then gives a fix every second). [sources]: the
+     * kinds of spot it's turned on for ([com.rfsentinel.app.util.Prefs.closeWarningSources]).
+     */
+    fun anyClose(sources: Set<Close.Source>): Boolean = spots.values.any { it.closeFor(sources) }
 
     const val PASSED_M = 30.0
     const val MAX_MS = 3 * 60_000L

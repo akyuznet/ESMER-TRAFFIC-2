@@ -12,7 +12,7 @@
         <exclude domain="sharedpref" path="sentinel_link.xml" />
         <!-- Your car's tire-sensor IDs and the P25 control channels found where you live. -->
         <exclude domain="sharedpref" path="sdr_private.xml" />
-        <!-- The SDR log and the SDR activity saved with traces: where and when it heard what. -->
+        <!-- Left by older versions: the SDR activity saved with traces, where and when it heard what. -->
         <exclude domain="file" path="trip_sdr/" />
         <!-- Raw SDR captures (Log everything): named with their frequency, and large. -->
         <exclude domain="file" path="sdrraw/" />

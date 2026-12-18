@@ -5,7 +5,7 @@ import java.util.TimeZone
 
 /**
  * Past detections, for the history map and timeline. Built from the match log
- * (positions only when GPS tagging is on) and from recorded traces. Pure
+ * (positions only in matches logged by older versions with GPS tagging on). Pure
  * Kotlin, so it's unit-tested on the JVM; all data stays on the phone.
  */
 data class HistoryEvent(

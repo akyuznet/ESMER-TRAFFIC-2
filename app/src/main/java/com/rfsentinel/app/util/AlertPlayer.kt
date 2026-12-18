@@ -142,7 +142,7 @@ object AlertPlayer {
      * Plays whatever the mute and ringer, like the other Settings previews; the Alert sound switch off leaves only the voice.
      */
     fun previewLevel(context: Context, critical: Boolean) {
-        stopPreview(false)
+        stopPreview()
         val gain = Prefs.alertGain(context, critical)
         val style = Prefs.alertSoundStyle(context)
         val ms = if (style == Beeper.STYLE_NONE || !Prefs.soundEnabled(context)) 0
@@ -224,27 +224,18 @@ object AlertPlayer {
         val attrs = toneAttributes(context, false)
         val gain = Prefs.alertGain(context, critical = true)
         when (style) {
-            Beeper.STYLE_NONE -> stopPreview(false)
+            Beeper.STYLE_NONE -> stopPreview()
             Beeper.STYLE_CLASSIC -> if (Prefs.detectorSound(context)) previewEffect(context, Prefs.detectorEffect(context))
                 else Beeper.play(attrs, Beeper.pattern(3, false), gain)
-            else -> { stopPreview(false); Beeper.playCalm(attrs, style, gain = gain) }
+            else -> { stopPreview(); Beeper.playCalm(attrs, style, gain = gain) }
         }
     }
 
-    /** Stops a Settings preview (an effect or the intro test). */
-    fun stopPreview(stopIntro: Boolean) {
+    /** Stops a Settings preview (an effect). */
+    fun stopPreview() {
         main.removeCallbacks(retryPreview)
         main.removeCallbacks(levelVoice)
         SoundClips.stopPreview()
-        if (stopIntro) SoundClips.stopIntro()
-    }
-
-    /** The Settings "Test intro" button: plays the intro, or stops it if playing. True if it started. */
-    fun testIntro(context: Context, onDone: () -> Unit): Boolean {
-        stopPreview(false)
-        if (SoundClips.introPlaying()) { SoundClips.stopIntro(); return false }
-        SoundClips.playIntro(context, toneAttributes(context, false)) { main.post(onDone) }
-        return true
     }
 
     /** Until when an alert sound plays (radar ticks wait for it). */
@@ -254,20 +245,15 @@ object AlertPlayer {
     fun preload(context: Context) = SoundClips.preload(context, toneAttributes(context))
 
     /**
-     * When a scan starts: the optional intro sound, else the radar-detector power-on sweep
-     * (in that sound style). Same rules as the alert sound.
+     * When a scan starts: the radar-detector power-on sweep (in that sound style). Same rules as the alert sound.
      */
     fun startup(context: Context) {
         val inCar = CarState.connected
-        val intro = Prefs.scanIntro(context)
         // The power-on sweep only with the detector sound style and its start beep on (off by default).
-        if (!intro && !(Prefs.detectorSound(context) && Prefs.startupSweep(context))) return
+        if (!(Prefs.detectorSound(context) && Prefs.startupSweep(context))) return
         if (Prefs.alertsSilenced(context) || !Prefs.soundEnabled(context) || !(inCar || ringerAllowsSound(context))) return
-        val attrs = toneAttributes(context, inCar)
-        if (intro) SoundClips.playIntro(context, attrs) else Beeper.playTones(attrs, Beeper.detectorStartup)
+        Beeper.playTones(toneAttributes(context, inCar), Beeper.detectorStartup)
     }
-
-    fun stopIntro() = SoundClips.stopIntro()
 
     /** Radar-detector sound style: "GPS connected" once the first good fix arrives. */
     fun gpsConnected(context: Context) {

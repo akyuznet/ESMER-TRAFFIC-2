@@ -98,6 +98,9 @@ If you are still over the limit about 5 seconds before a camera or police report
 second warning sounds, and the centre box flashes red with a red edge around the whole screen.
 *Settings → Test loud warning* plays it.
 
+*Settings → Slow down siren for* chooses which spots sound it: speed cameras, red-light cameras and Waze police are on by
+default, school zones are off. A spot that is turned off still gets its normal alert, just not the siren.
+
 ### School zones
 
 You're warned when you drive into, or are about to drive into, a NSW school zone that is running now. That means
@@ -161,6 +164,14 @@ and aircraft screens are hidden and switched off by default. The result:
 - The app opens straight to the **map**.
 - **Stop** is in the title bar.
 - Nothing scans for radios in the background, which saves battery and CPU on a long drive.
+- There are **no GPS traces**: nothing records your route, and the Recorded traces screen and the map's Record and
+  Traces buttons are gone. *Settings → Location & traces* and *Auto-start → Record a trace in the car* are gone too.
+- **Matches and alerts are saved without a position**, and the map doesn't remember where it last looked. Matches
+  saved by older versions keep theirs.
+- There is **no intro sound** when a scan starts. The radar-detector start beep (*Settings → Start beep when a scan
+  starts*) is still there.
+- There is **no battery optimisation button** (*Settings → Scanning → Allow background scanning*), and the app never
+  asks about it.
 
 The cell tower, SDR and aircraft code is still there, so it can be brought back.
 

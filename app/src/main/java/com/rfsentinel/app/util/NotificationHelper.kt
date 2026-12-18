@@ -200,20 +200,14 @@ object NotificationHelper {
     }
 
     /**
-     * Adds the alert to the recent-alerts list (Android Auto). Positions are kept only
-     * with Settings > GPS tagging on, like the match history.
+     * Adds the alert to the recent-alerts list (Android Auto). No position is kept with it, like the match history.
      */
     private fun recordAlert(
         context: Context, key: String, mac: String?, hit: Hit, rssi: Int?, following: Boolean,
         lat: Double?, lon: Double?, card: Boolean = true
     ) {
         runCatching {
-            val tag = Prefs.gpsTaggingEnabled(context)
-            val here = ScanForegroundService.lastFix
-            com.rfsentinel.app.data.AlertLog.add(
-                context, key, mac, hit, rssi, following,
-                if (tag) lat ?: here?.latitude else null, if (tag) lon ?: here?.longitude else null
-            )
+            com.rfsentinel.app.data.AlertLog.add(context, key, mac, hit, rssi, following, null, null)
         }
         // The full screen map shows it as a card (nothing is stored there: it is gone when the card is).
         if (card) runCatching {

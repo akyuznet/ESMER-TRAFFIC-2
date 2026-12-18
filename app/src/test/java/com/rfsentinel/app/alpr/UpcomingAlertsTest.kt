@@ -51,11 +51,26 @@ class UpcomingAlertsTest {
 
     @Test
     fun aQuietSpotStartsWatchingForTheCloseWarningOnceItIsOnYourRoad() {
+        val all = UpcomingAlerts.Close.Source.entries.toSet()
         UpcomingAlerts.add("alpr:2", -33.9, 151.0, now = 0) // off your road: waves, no close warning
-        assertTrue(!UpcomingAlerts.anyClose())
-        UpcomingAlerts.setClose("alpr:2", UpcomingAlerts.Close("Speed camera", 60))
-        assertTrue(UpcomingAlerts.anyClose())
-        UpcomingAlerts.setClose("alpr:missing", UpcomingAlerts.Close("Police")) // not waving: nothing to change
+        assertTrue(!UpcomingAlerts.anyClose(all))
+        UpcomingAlerts.setClose("alpr:2", UpcomingAlerts.Close(UpcomingAlerts.Close.Source.SPEED_CAMERA, "Speed camera", 60))
+        assertTrue(UpcomingAlerts.anyClose(all))
+        UpcomingAlerts.setClose("alpr:missing", UpcomingAlerts.Close(UpcomingAlerts.Close.Source.WAZE_POLICE, "Police")) // not waving: nothing to change
         assertEquals(1, UpcomingAlerts.current(1_000).size)
+    }
+
+    @Test
+    fun onlyTheKindsOfSpotTheCloseWarningIsOnForKeepTheGpsFast() {
+        UpcomingAlerts.add("school:5", -33.9, 151.0, now = 0,
+            close = UpcomingAlerts.Close(UpcomingAlerts.Close.Source.SCHOOL_ZONE, "School zone", 40))
+        val camerasAndPolice = setOf(UpcomingAlerts.Close.Source.SPEED_CAMERA, UpcomingAlerts.Close.Source.RED_LIGHT_CAMERA,
+            UpcomingAlerts.Close.Source.WAZE_POLICE)
+        assertTrue(!UpcomingAlerts.anyClose(camerasAndPolice)) // school zones off: no siren, no fast fixes
+        assertTrue(UpcomingAlerts.anyClose(setOf(UpcomingAlerts.Close.Source.SCHOOL_ZONE)))
+        assertTrue(!UpcomingAlerts.anyClose(emptySet())) // the warning switched off
+        val spot = UpcomingAlerts.current(1_000).single()
+        assertTrue(spot.closeFor(setOf(UpcomingAlerts.Close.Source.SCHOOL_ZONE)))
+        assertTrue(!spot.closeFor(camerasAndPolice))
     }
 }

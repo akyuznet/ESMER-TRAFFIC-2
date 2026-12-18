@@ -5,7 +5,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Shared geometry kept from the old device registry: cameras, Waze, navigation and traces measure distances here. */
+/** Shared geometry kept from the old device registry: cameras, Waze and navigation measure distances here. */
 object DeviceRegistry {
 
     /** Great-circle distance in metres (haversine). */

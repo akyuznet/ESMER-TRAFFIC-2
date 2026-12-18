@@ -13,7 +13,7 @@ class MapStartPickTest {
 
     @Test
     fun aFreshFixIsWhereYouAreAndIsUsedAsIs() {
-        val v = MapStart.pick(listOf(Fix(10.5, 20.5, now - 5_000)), null, null, now)!!
+        val v = MapStart.pick(listOf(Fix(10.5, 20.5, now - 5_000)), null, now)!!
         assertEquals(10.5, v.lat, 1e-9)
         assertEquals(20.5, v.lon, 1e-9)
         assertTrue(v.fresh)
@@ -22,7 +22,7 @@ class MapStartPickTest {
 
     @Test
     fun anOldFixStillCentresTheMapButIsNotCurrent() {
-        val v = MapStart.pick(listOf(Fix(10.5, 20.5, now - 3 * 3_600_000L)), null, null, now)!!
+        val v = MapStart.pick(listOf(Fix(10.5, 20.5, now - 3 * 3_600_000L)), null, now)!!
         assertEquals(10.5, v.lat, 1e-9)
         assertFalse(v.fresh)
     }
@@ -31,41 +31,26 @@ class MapStartPickTest {
     fun theNewestFixWinsAmongTheKnownOnes() {
         val old = Fix(1.0, 2.0, now - 600_000)
         val newer = Fix(3.0, 4.0, now - 10_000)
-        val v = MapStart.pick(listOf(old, null, newer), null, null, now)!!
+        val v = MapStart.pick(listOf(old, null, newer), null, now)!!
         assertEquals(3.0, v.lat, 1e-9)
     }
 
     @Test
-    fun withoutAFixTheLastPlaceTheMapLookedIsUsedAndIsNotCurrent() {
-        val v = MapStart.pick(listOf(null, null), 11.0 to 22.0, 15.0, now)!!
-        assertEquals(11.0, v.lat, 1e-9)
-        assertEquals(22.0, v.lon, 1e-9)
-        assertEquals(15.0, v.zoom, 0.0)
-        assertFalse(v.fresh)
-    }
-
-    @Test
-    fun aFixBeatsTheSavedPlaceEvenWhenOld() {
-        val v = MapStart.pick(listOf(Fix(5.0, 6.0, now - 86_400_000L)), 11.0 to 22.0, null, now)!!
-        assertEquals(5.0, v.lat, 1e-9)
-    }
-
-    @Test
     fun nothingKnownMeansNoStartView() {
-        assertNull(MapStart.pick(emptyList(), null, null, now))
-        assertNull(MapStart.pick(listOf(null), null, 14.0, now))
+        assertNull(MapStart.pick(emptyList(), null, now))
+        assertNull("a saved zoom alone is no place to open on", MapStart.pick(listOf(null), 14.0, now))
     }
 
     @Test
     fun theOriginIsNeverARealStart() {
-        assertNull(MapStart.pick(listOf(Fix(0.0, 0.0, now)), 0.0 to 0.0, null, now))
-        val v = MapStart.pick(listOf(Fix(0.0, 0.0, now)), 11.0 to 22.0, null, now)!!
-        assertEquals("a (0, 0) fix is skipped for the saved place", 11.0, v.lat, 1e-9)
+        assertNull(MapStart.pick(listOf(Fix(0.0, 0.0, now)), null, now))
+        val v = MapStart.pick(listOf(Fix(0.0, 0.0, now), Fix(11.0, 22.0, now - 600_000)), null, now)!!
+        assertEquals("a (0, 0) fix is skipped for an older real one", 11.0, v.lat, 1e-9)
     }
 
     @Test
     fun theSavedZoomIsKeptOnlyWhenItSuitsAStreetToCityView() {
-        fun zoom(z: Double?) = MapStart.pick(listOf(Fix(10.0, 10.0, now)), null, z, now)!!.zoom
+        fun zoom(z: Double?) = MapStart.pick(listOf(Fix(10.0, 10.0, now)), z, now)!!.zoom
         assertEquals(14.0, zoom(14.0), 0.0)
         assertEquals(11.0, zoom(11.0), 0.0)
         assertEquals("zoomed out to look at a country: not worth reopening on", 16.0, zoom(6.0), 0.0)
@@ -83,7 +68,7 @@ class LiveMapOpensTest {
 
     @Test
     fun opensOnTheScansCurrentFixAtStreetZoom() {
-        val c = MapStart.camera(listOf(Fix(10.5, 20.5, now - 5_000)), null, null, now)
+        val c = MapStart.camera(listOf(Fix(10.5, 20.5, now - 5_000)), null, now)
         assertEquals(10.5, c.lat, 1e-9); assertEquals(20.5, c.lon, 1e-9)
         assertEquals(MapStart.DEFAULT_ZOOM - MapStart.VECTOR_SHIFT, c.zoom, 0.0)
         assertTrue(c.fresh)
@@ -91,22 +76,17 @@ class LiveMapOpensTest {
 
     @Test
     fun opensOnAnOldFixToo() {
-        val c = MapStart.camera(listOf(Fix(10.5, 20.5, now - 5 * 3_600_000L)), null, null, now)
+        val c = MapStart.camera(listOf(Fix(10.5, 20.5, now - 5 * 3_600_000L)), null, now)
         assertEquals(10.5, c.lat, 1e-9); assertFalse(c.fresh)
     }
 
     @Test
-    fun opensOnTheSavedViewWhenNothingElseIsKnown() {
-        val c = MapStart.camera(listOf(null), 11.0 to 22.0, 15.0, now)
-        assertEquals(11.0, c.lat, 1e-9); assertEquals(22.0, c.lon, 1e-9)
-        assertEquals("the same scale as the saved view", 15.0 - MapStart.VECTOR_SHIFT, c.zoom, 0.0)
-    }
-
-    @Test
-    fun opensOnAWorldViewWhenNothingAtAllIsKnown() {
-        val c = MapStart.camera(emptyList(), null, null, now)
-        assertEquals(MapStart.WORLD_ZOOM - MapStart.VECTOR_SHIFT, c.zoom, 0.0)
-        assertFalse(c.fresh)
+    fun opensOnAWorldViewWhenNoPositionIsKnown() {
+        // The map no longer remembers where it last looked: without a fix it opens on the world, whatever zoom was saved.
+        for (c in listOf(MapStart.camera(emptyList(), null, now), MapStart.camera(listOf(null), 15.0, now))) {
+            assertEquals(MapStart.WORLD_ZOOM - MapStart.VECTOR_SHIFT, c.zoom, 0.0)
+            assertFalse(c.fresh)
+        }
     }
 
     @Test
@@ -115,6 +95,6 @@ class LiveMapOpensTest {
         val saved = MapStart.savedZoom(MapStart.DEFAULT_ZOOM - MapStart.VECTOR_SHIFT)
         assertEquals(MapStart.DEFAULT_ZOOM, saved, 0.0)
         assertEquals(MapStart.DEFAULT_ZOOM - MapStart.VECTOR_SHIFT,
-            MapStart.camera(listOf(Fix(1.0, 1.0, now)), null, saved, now).zoom, 0.0)
+            MapStart.camera(listOf(Fix(1.0, 1.0, now)), saved, now).zoom, 0.0)
     }
 }

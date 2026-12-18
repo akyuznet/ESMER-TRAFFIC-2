@@ -16,7 +16,7 @@ object AboutDialog {
             General Public License v3.0: you may share and modify it under its terms. It comes with
             ABSOLUTELY NO WARRANTY. Source code: github.com/akyuznet/ESMER-TRAFFIC-2<br/><br/>
             Warns you about speed and red-light cameras, plate readers, school zones, the speed limit and
-            Waze reports. Alerts, history and traces stay on this phone. Internet is used only for map data: the map (OpenFreeMap${if (MapEngine.mapboxAvailable(activity)) ", or Mapbox if you choose it in Settings" else ""}),
+            Waze reports. Alerts and history stay on this phone. Internet is used only for map data: the map (OpenFreeMap${if (MapEngine.mapboxAvailable(activity)) ", or Mapbox if you choose it in Settings" else ""}),
             the road tiles of your area while the Waze "only ahead"
             option is on, and the list of known plate, speed and red-light cameras for the area you look at on
             screen; and, when you search for a destination or start a route (on the phone or in Android

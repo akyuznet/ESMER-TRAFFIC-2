@@ -123,16 +123,6 @@
 
         </LinearLayout>
 
-        <!-- ================= Scanning ================= -->
-        <TextView android:id="@+id/headerScanning" style="@style/SettingsHeader" android:text="Scanning" />
-        <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionScanning" android:orientation="vertical">
-
-            <Button
-                android:id="@+id/batteryButton"
-                style="@style/SettingsTextButton"
-                android:text="Allow background scanning" />
-        </LinearLayout>
-
         <!-- ================= Auto-start ================= -->
         <TextView android:id="@+id/headerAutoStart" style="@style/SettingsHeader" android:text="Auto-start" />
         <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionAutoStart" android:orientation="vertical">
@@ -151,12 +141,6 @@
                 style="@style/SettingsControl"
                 android:id="@+id/carAutoSwitch"
                 android:text="In the car" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/carRecordSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Record a trace in the car" />
         </LinearLayout>
 
         <TextView android:id="@+id/headerCameras" style="@style/SettingsHeader" android:text="Known cameras" />
@@ -334,16 +318,6 @@
                 style="@style/SettingsTextButton"
                 android:text="Detector sound effect" />
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/scanIntroSwitch"
-                android:text="Intro sound when a scan starts" />
-
-            <Button
-                android:id="@+id/testIntroButton"
-                style="@style/SettingsTextButton"
-                android:text="Test intro" />
-
         </LinearLayout>
 
         <!-- ================= Voice ================= -->
@@ -510,31 +484,6 @@
         <!-- ================= Navigation ================= -->
         <TextView android:id="@+id/headerNav" style="@style/SettingsHeader" android:text="Navigation" />
         <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionNav" android:orientation="vertical" />
-
-        <!-- ================= Location & traces ================= -->
-        <TextView android:id="@+id/headerLocation" style="@style/SettingsHeader" android:text="Location &amp; traces" />
-        <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionLocation" android:orientation="vertical">
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/autoRecordSwitch"
-                android:text="Record a trace whenever scanning starts" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                style="@style/SettingsControl"
-                android:id="@+id/gpsSwitch"
-                android:text="Save GPS position with matches" />
-
-            <LinearLayout
-                style="@style/SettingsControl"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/mapTracesButton"
-                    style="@style/SettingsTextButton"
-                    android:text="Recorded traces" />
-            </LinearLayout>
-        </LinearLayout>
 
         <!-- ================= RTL-SDR radio (filled in by SettingsActivity.setupRadioSection) ================= -->
         <TextView android:id="@+id/headerRadio" style="@style/SettingsHeader" android:text="RTL-SDR radio" />

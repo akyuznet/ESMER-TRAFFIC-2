@@ -338,7 +338,7 @@ class WazeWatch(
             if (quietlyShown.remove(id)) {
                 alerted -= id
                 if (s.report.type == WazePolice.Type.POLICE) com.rfsentinel.app.alpr.UpcomingAlerts.setClose("waze:$id",
-                    com.rfsentinel.app.alpr.UpcomingAlerts.Close(
+                    com.rfsentinel.app.alpr.UpcomingAlerts.Close(com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source.WAZE_POLICE,
                         if (s.report.subtype == "POLICE_WITH_MOBILE_CAMERA") "Mobile speed camera" else "Police"))
             }
             if (id !in seen && id !in alerted && waitingForRoad(s)) continue
@@ -352,7 +352,7 @@ class WazeWatch(
                 com.rfsentinel.app.alpr.UpcomingAlerts.add("waze:$id", s.report.lat, s.report.lon, now,
                     // Police (and their mobile speed cameras) get the loud close warning when you're speeding.
                     close = if (s.report.type != WazePolice.Type.POLICE) null
-                        else com.rfsentinel.app.alpr.UpcomingAlerts.Close(
+                        else com.rfsentinel.app.alpr.UpcomingAlerts.Close(com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source.WAZE_POLICE,
                             if (s.report.subtype == "POLICE_WITH_MOBILE_CAMERA") "Mobile speed camera" else "Police"))
             val eligible = s.hit.confidence >= threshold
             if (first || (eligible && id !in alerted)) {

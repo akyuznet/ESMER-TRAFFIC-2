@@ -12,7 +12,6 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.Toast
 import androidx.core.view.MenuProvider
 import androidx.core.view.ViewCompat
@@ -23,9 +22,6 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.rfsentinel.app.data.AppDatabase
-import com.rfsentinel.app.data.TripEntity
 import com.rfsentinel.app.databinding.ActivityMapBinding
 import com.rfsentinel.app.nav.NavCamera
 import com.rfsentinel.app.nav.NavSearchActivity
@@ -33,27 +29,20 @@ import com.rfsentinel.app.nav.Navigator
 import com.rfsentinel.app.nav.Place
 import com.rfsentinel.app.service.DeviceRegistry
 import com.rfsentinel.app.service.ScanForegroundService
-import com.rfsentinel.app.service.TripRecorder
-import com.rfsentinel.app.util.Exporter
 import com.rfsentinel.app.util.Permissions
 import com.rfsentinel.app.util.Prefs
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
- * The map of a scan, on the chosen [MapEngine] - OpenFreeMap or Mapbox ([RfMap] draws it). Live mode
- * shows your position, the trace being recorded and the cameras, Waze reports and aircraft around
- * you; trip mode shows a saved trace.
+ * The map of a scan, on the chosen [MapEngine] - OpenFreeMap or Mapbox ([RfMap] draws it). It shows your
+ * position and the cameras, Waze reports and aircraft around you.
  *
  * The map button turns it: north up -> heading up -> 3D driving view (a real 3D camera that
  * follows your heading, your arrow low on the screen, closer in town and further ahead at speed).
  *
- * Shown full screen by [MapActivity] (a saved trace, a place to look at, a notification) and
+ * Shown full screen by [MapActivity] (a place to look at, a notification) and
  * embedded in the main screen, where its menu items are in the main screen's menu.
  *
  * Network use: the map (OpenFreeMap, or Mapbox when chosen in Settings), cached by the map engine.
@@ -82,7 +71,6 @@ class MapFragment : Fragment() {
          */
         internal fun parkedJitter(speedMs: Float?, movedM: Float?): Boolean =
             movedM != null && movedM < PARKED_JITTER_M && (speedMs == null || speedMs < PARKED_SPEED_MS)
-        const val EXTRA_TRIP_ID = "trip_id"
         /** Open the map centred here (e.g. a cell tower), without following your position. */
         const val EXTRA_CENTER_LAT = "center_lat"
         const val EXTRA_CENTER_LON = "center_lon"
@@ -136,9 +124,9 @@ class MapFragment : Fragment() {
          * looking at a place's card, you are driving (guided, or moving at walking pace or faster) and the map has been left alone
          * for [afterMs]. Parked and browsing, it stays where you put it.
          */
-        internal fun shouldRecenter(enabled: Boolean, following: Boolean, live: Boolean, guiding: Boolean, speedMs: Float,
+        internal fun shouldRecenter(enabled: Boolean, following: Boolean, guiding: Boolean, speedMs: Float,
                                     placeCardOpen: Boolean, idleMs: Long, afterMs: Long = RECENTER_AFTER_MS): Boolean =
-            enabled && live && !following && !placeCardOpen && idleMs >= afterMs && (guiding || speedMs >= HEADING_MIN_SPEED_MS)
+            enabled && !following && !placeCardOpen && idleMs >= afterMs && (guiding || speedMs >= HEADING_MIN_SPEED_MS)
 
         /** The flat views (north up / heading up) sit this much wider than the 3D view at the same default. */
         internal const val FLAT_ZOOM_OFFSET = 0.5
@@ -167,18 +155,12 @@ class MapFragment : Fragment() {
      * closed or the main screen's Map view turned off, and must then do nothing.
      */
     private val alive get() = _binding != null && isAdded && activity != null
-    private var tripId: Long? = null
-    private var trip: TripEntity? = null
     /** What the live map shows (the full screen map's chips). */
     private var filter = MapFilter.ALL
     private val filterChips = HashMap<MapFilter, com.google.android.material.chip.Chip>()
     private var centeredOnce = false
-    /** The trace whose recording banner was hidden with its X. */
-    private var recBannerHiddenFor: Long? = null
     /** The camera / CCTV download lines were hidden with the banner's X: they stay hidden until the map opens again. */
     private var downloadsHidden = false
-    /** A camera / CCTV download line is on the banner now (its X hides those first). */
-    private var downloadShown = false
     /** The live map opened on a world view because nothing was known about where you are: zoom in with the first fix. */
     private var startedOnWorld = false
     /** The map keeps your position centred until you pan it yourself. */
@@ -201,7 +183,6 @@ class MapFragment : Fragment() {
     private var drawnFix: Location? = null
     private var smoothKmh = -1f
     private var stopObservingBulk: (() -> Unit)? = null
-    private val dateFmt = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
 
     /** Where to? The search screen's answer: a destination (plan the routes) or a stop on the way. */
     private val searchLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
@@ -223,9 +204,9 @@ class MapFragment : Fragment() {
         override fun navGuidingChanged(on: Boolean) {
             if (!alive) return
             binding.root.keepScreenOn = on && Prefs.navKeepScreenOn(act)
-            // The Record / Traces bar gives way to the arrival bar while you are being guided.
-            // In the small pane the round buttons stay while guiding: they sit just above the arrival bar.
-            if (!embedded) { binding.controls.visibility = if (on || immersive) View.GONE else View.VISIBLE; layoutBottomInset() }
+            // Full screen the arrival bar comes or goes at the bottom. In the small pane the round buttons stay while
+            // guiding: they sit just above the arrival bar.
+            if (!embedded) layoutBottomInset()
             if (on) { following = true; userZoom = false; applyMode(animate = true); styleFollowButton() }
             else { lastZoomTarget = 0.0; applyMode(animate = true) } // the zoom for a turn goes with the guidance
             renderLive()
@@ -261,12 +242,11 @@ class MapFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        tripId = args.getLong(EXTRA_TRIP_ID, -1).takeIf { it > 0 }
-        if (!embedded) act.title = if (tripId == null) "Scan map" else "Recorded trace"
+        if (!embedded) act.title = "Scan map"
 
         // Full screen, edge-to-edge: keep the bottom-most panel above the navigation bar.
         if (!embedded) {
-            basePad = listOf(binding.navCard, binding.navBar, binding.mapFilterScroll, binding.controls).map { it.paddingBottom }
+            basePad = bottomPanels(binding).map { it.paddingBottom }
             ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
                 val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
                 bottomInset = bars.bottom
@@ -279,16 +259,10 @@ class MapFragment : Fragment() {
         if (args.getBoolean(EXTRA_SHOW_TOWERS, false)) Prefs.setShowCellTowers(act, true)
         setupFilterChips()
         styleFollowButton()
-        // Outlined "Traces" in the theme highlight (the stock dark teal was unreadable on dark themes).
-        ChipStyle.accent(act).first.let { accent ->
-            binding.tracesButton.setTextColor(accent)
-            binding.tracesButton.strokeColor = android.content.res.ColorStateList.valueOf(accent)
-        }
         // Long-press names an icon-only button; the ones whose meaning changes update it with their description.
         for (v in listOf(binding.searchButton, binding.fullscreenButton, binding.mapSettingsButton,
             binding.themeButton, binding.orientationButton, binding.centerButton)) androidx.appcompat.widget.TooltipCompat.setTooltipText(v, v.contentDescription)
-        binding.centerButton.setOnClickListener { if (tripId == null) setFollow(true) else centerOnMe() }
-        binding.tracesButton.setOnClickListener { startActivity(Intent(act, TripsActivity::class.java)) }
+        binding.centerButton.setOnClickListener { setFollow(true) }
         setupThemeButton()
         setupSettingsButton()
         setupOrientationButton()
@@ -302,58 +276,52 @@ class MapFragment : Fragment() {
         binding.root.addOnLayoutChangeListener { _, l, t, r, bt, ol, ot, or, ob -> if (r - l != or - ol || bt - t != ob - ot) fitSideButtonsSoon() }
 
         createEngine(savedInstanceState, null)
-        if (tripId == null) {
-            nav = MapNav(act, binding, viewLifecycleOwner.lifecycleScope, embedded, { alive }, { rf }, { lastFix ?: knownFix() }, navHost)
-                .also { it.setup() }
-            // Alerts pop up over the full screen map only, never the main screen's split-view pane.
-            if (!embedded) {
-                val cards = AlertCardController(act, binding, { lastFix ?: knownFix() }) { lat, lon ->
-                    navHost.navLookAtRoute()
-                    rf?.map?.easeTo(lat, lon, ms = 500)
-                }
-                alertCards = cards
-                stopAlertCards = AlertCards.addListener { cards.show(it) }
-                // One that came in just before this screen opened (tapping its notification, say) is still shown.
-                AlertCards.latest?.takeIf { System.currentTimeMillis() - it.atMs < 6_000L }?.let { cards.show(it) }
+        nav = MapNav(act, binding, viewLifecycleOwner.lifecycleScope, embedded, { alive }, { rf }, { lastFix ?: knownFix() }, navHost)
+            .also { it.setup() }
+        // Alerts pop up over the full screen map only, never the main screen's split-view pane.
+        if (!embedded) {
+            val cards = AlertCardController(act, binding, { lastFix ?: knownFix() }) { lat, lon ->
+                navHost.navLookAtRoute()
+                rf?.map?.easeTo(lat, lon, ms = 500)
             }
-        } else {
-            binding.searchButton.visibility = View.GONE
+            alertCards = cards
+            stopAlertCards = AlertCards.addListener { cards.show(it) }
+            // One that came in just before this screen opened (tapping its notification, say) is still shown.
+            AlertCards.latest?.takeIf { System.currentTimeMillis() - it.atMs < 6_000L }?.let { cards.show(it) }
         }
         binding.map.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) applyMode(animate = false)
         }
 
-        if (tripId == null) {
-            observeBulk()
-            binding.recordButton.setOnClickListener { toggleRecording() }
-            viewLifecycleOwner.lifecycleScope.launch {
-                viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    // A new or cleared Waze report is drawn at once, not at the next 3 s tick.
-                    val stopWaze = com.rfsentinel.app.online.WazePolice.addListener {
-                        activity?.runOnUiThread { if (alive && viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) renderLive() }
+        observeBulk()
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // A new or cleared Waze report is drawn at once, not at the next 3 s tick.
+                val stopWaze = com.rfsentinel.app.online.WazePolice.addListener {
+                    activity?.runOnUiThread { if (alive && viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) renderLive() }
+                }
+                try {
+                    while (isActive) {
+                        renderLive()
+                        // Cameras, CCTV and towers for the view: following you, the map never goes idle to ask for them.
+                        rf?.safe("static") { rf?.maybeRedrawStatic() }
+                        delay(3_000)
                     }
-                    try {
-                        while (isActive) {
-                            renderLive()
-                            // Cameras, CCTV and towers for the view: following you, the map never goes idle to ask for them.
-                            rf?.safe("static") { rf?.maybeRedrawStatic() }
-                            delay(3_000)
-                        }
-                    } finally {
-                        stopWaze()
-                    }
+                } finally {
+                    stopWaze()
                 }
             }
-        } else {
-            binding.recordButton.visibility = View.GONE
         }
         if (embedded) compactControls()
+        // The banner's X hides the camera / CCTV download lines.
         binding.statusDismiss.setOnClickListener {
-            // A download line goes first; the recording banner with the next tap.
-            if (downloadShown) downloadsHidden = true else recBannerHiddenFor = TripRecorder.activeTripId
+            downloadsHidden = true
             renderLive()
         }
     }
+
+    /** The panels along the bottom of the full screen map, top to bottom (see [layoutBottomInset]). */
+    private fun bottomPanels(b: ActivityMapBinding) = listOf(b.navCard, b.navBar, b.mapFilterScroll)
 
     // ---- The map -----------------------------------------------------------------------------------
 
@@ -415,7 +383,6 @@ class MapFragment : Fragment() {
         binding.root.postDelayed({ if (alive && engine === m) mapWorked() }, MapSafety.SETTLE_MS)
         val r = RfMap(act, m).also { rf = it }
         r.filter = filter
-        r.tripMode = tripId != null
         r.onStaticChanged = { if (alive) { renderLive(); refreshServiceLocation() } }
         m.setMinZoom(2.0)
         // Two fingers in 3D: a pinch is your zoom now (until the follow button).
@@ -424,7 +391,7 @@ class MapFragment : Fragment() {
         m.onCameraMove = { updateScale() }
         m.onIdle = { r.safe("static") { r.maybeRedrawStatic(); updateScale() } }
         m.onClick = { x, y -> r.safe("tap") { r.onTap(x, y, myPosition()) } }
-        if (tripId == null) m.onLongClick = { lat, lon -> r.safe("long press") { nav?.onLongPress(lat, lon) } }
+        m.onLongClick = { lat, lon -> r.safe("long press") { nav?.onLongPress(lat, lon) } }
         if (restore != null) { m.jumpTo(restore.lat, restore.lon, restore.zoom); centeredOnce = true }
         else placeCameraAtStart(m)
         placeScaleBar()
@@ -450,7 +417,7 @@ class MapFragment : Fragment() {
             if (!alive) return@loadStyle
             rippleVersion = -1 // the new style has no waves yet
             r.safe("location") { startLocation() }
-            if (tripId != null) loadTrip() else renderLive()
+            renderLive()
             r.safe("static") { r.maybeRedrawStatic(force = true) }
             r.safe("nav") { nav?.redraw() }
             // Opened from a search on the main screen's map: the routes to that place.
@@ -490,7 +457,6 @@ class MapFragment : Fragment() {
             }
             return
         }
-        if (tripId != null) return // framed on the trace once it's loaded
         // The other map screen was looked at not long ago (opened full screen from the small map, or back to it):
         // carry on from its view rather than snap north.
         val shared = MapScreens.view?.takeIf { System.currentTimeMillis() - it.at < SHARED_VIEW_MS }
@@ -502,7 +468,7 @@ class MapFragment : Fragment() {
         val knownFix = knownFix()
         val start = MapStart.camera(
             listOf(knownFix?.let { MapStart.Fix(it.latitude, it.longitude, it.time) }),
-            Prefs.lastMapCenter(act), MapStart.savedZoom(Prefs.mapDefaultZoom(act) - FLAT_ZOOM_OFFSET), System.currentTimeMillis()
+            MapStart.savedZoom(Prefs.mapDefaultZoom(act) - FLAT_ZOOM_OFFSET), System.currentTimeMillis()
         )
         startedOnWorld = start.zoom <= MapStart.WORLD_ZOOM - ZOOM_SHIFT
         m.jumpTo(start.lat, start.lon, start.zoom)
@@ -512,8 +478,8 @@ class MapFragment : Fragment() {
         styleFollowButton()
     }
 
-    /** A live map, not a trace or a map opened on one thing (an aircraft, a Waze report, a place): its view is the one both map screens share. */
-    private fun liveMap() = tripId == null &&
+    /** A live map, not one opened on one thing (an aircraft, a Waze report, a place): its view is the one both map screens share. */
+    private fun liveMap() =
         !args.containsKey(EXTRA_CENTER_LAT) && !args.containsKey(EXTRA_AIRCRAFT) && !args.containsKey(EXTRA_WAZE)
 
     private fun lookAsShared(m: MapEngine, v: MapScreens.View) {
@@ -652,33 +618,25 @@ class MapFragment : Fragment() {
     // ---- Embedded in the main screen ------------------------------------------------------------------
 
     /**
-     * Inside the main screen the map shares the space, so Record / Traces become small
-     * round buttons on the map instead of a bar under it; everything else is the same.
+     * Inside the main screen the map shares the space: search, map settings, light / dark and full screen
+     * become a row of small round buttons along the bottom of the map; everything else is the same.
      */
     private fun compactControls() {
-        binding.controls.visibility = View.GONE
         binding.compactControls.visibility = View.VISIBLE
-        val (accent, onAccent) = ChipStyle.accent(act)
-        binding.tracesFab.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
-        binding.tracesFab.imageTintList = android.content.res.ColorStateList.valueOf(0xFF0B5C63.toInt())
-        binding.tracesFab.setOnClickListener { startActivity(Intent(act, TripsActivity::class.java)) }
-        binding.recordFab.setOnClickListener { toggleRecording() }
-        // The map on its own screen, as before (Record trace / Traces bar, its own filter chips).
+        // The map on its own screen, as before (its own filter chips).
         binding.fullscreenButton.visibility = View.VISIBLE
         binding.fullscreenButton.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
         binding.fullscreenButton.imageTintList = android.content.res.ColorStateList.valueOf(0xFF0B5C63.toInt())
         binding.fullscreenButton.setOnClickListener { startActivity(fullMapIntent()) }
-        // A short pane has no room for five buttons stacked on the right: map settings, light / dark and
-        // full screen join Record and Traces along the bottom; the compass and follow stay on the right.
+        // A short pane has no room for six buttons stacked on the right: search, map settings, light / dark and
+        // full screen go along the bottom; the compass and follow stay on the right.
         val gap = (8 * resources.displayMetrics.density).toInt()
         for (v in listOf(binding.searchButton, binding.mapSettingsButton, binding.themeButton, binding.fullscreenButton)) {
             (v.parent as? ViewGroup)?.removeView(v)
+            val first = binding.compactControls.childCount == 0
             binding.compactControls.addView(v, android.widget.LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (!first) marginStart = gap })
         }
-        binding.recordFab.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
-        binding.recordFab.imageTintList = android.content.res.ColorStateList.valueOf(onAccent)
-        binding.recordButton.setTag(com.rfsentinel.app.R.id.visual_chip_color, null) // renderLive styles it again (red while recording)
         binding.statusText.textSize = 12f
         // On a narrower screen the row of round buttons would run into the compass and follow buttons at the right.
         val relayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSideButtonsSoon() }
@@ -736,14 +694,14 @@ class MapFragment : Fragment() {
     private var basePad: List<Int> = emptyList()
 
     /**
-     * The navigation bar's height is added under the panel that is really at the bottom (the Record / Traces
-     * bar, or the filter chips while guiding), not under every panel: the place card sits above the chips and
-     * the Record bar, and carrying the inset too left a big empty band between its buttons and the chips.
+     * The navigation bar's height is added under the panel that is really at the bottom (the filter chips, or
+     * the arrival bar or place card when the chips are hidden), not under every panel: the place card sits above
+     * the chips, and carrying the inset too left a big empty band between its buttons and the chips.
      */
     private fun layoutBottomInset() {
         val b = _binding ?: return
         if (embedded || basePad.isEmpty()) return
-        val panels = listOf(b.navCard, b.navBar, b.mapFilterScroll, b.controls)
+        val panels = bottomPanels(b)
         val last = panels.lastOrNull { it.visibility == View.VISIBLE }
         val six = (6 * resources.displayMetrics.density).toInt()
         panels.forEachIndexed { i, p ->
@@ -763,7 +721,7 @@ class MapFragment : Fragment() {
     }
 
     /**
-     * The small pane's row of round buttons (Record, History, Search, Settings, light / dark, full screen) must fit the
+     * The small pane's row of round buttons (Search, Settings, light / dark, full screen) must fit the
      * pane's width whatever it is: the space between them shrinks first (down to none), then the buttons themselves
      * (down to 32 dp), so the last one is never cut off at the edge.
      */
@@ -830,8 +788,8 @@ class MapFragment : Fragment() {
     private var landPad = -1
 
     /**
-     * On its side every row of the screen counts: less padding in the turn banner, the arrival bar, the chips and the
-     * Record bar. The padding is a share of the screen's height (between 4 and 12 dp), so a short phone gets less and a
+     * On its side every row of the screen counts: less padding in the turn banner, the arrival bar and the chips.
+     * The padding is a share of the screen's height (between 4 and 12 dp), so a short phone gets less and a
      * tall tablet keeps the usual.
      */
     private fun compactForLandscape(on: Boolean) {
@@ -848,9 +806,8 @@ class MapFragment : Fragment() {
         (b.navThen.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = if (on) 0 else (6 * d).toInt()
         b.navEta.textSize = if (on) 17f else 20f
         b.navBar.updatePadding(top = if (on) 0 else (6 * d).toInt())
-        b.controls.updatePadding(top = if (on) small else (6 * d).toInt())
         val orig = origBasePad ?: basePad.also { origBasePad = it }
-        basePad = orig.mapIndexed { i, v -> if (on && (i == 1 || i == 3)) small else v } // the arrival bar and the Record bar
+        basePad = orig.mapIndexed { i, v -> if (on && i == 1) small else v } // the arrival bar
         layoutBottomInset()
         b.root.requestLayout()
     }
@@ -934,7 +891,7 @@ class MapFragment : Fragment() {
         val g = b.speedGauge
         val fix = gpsFix
         val fresh = fix != null && fix.hasSpeed() && System.currentTimeMillis() - fix.time < 6_000L
-        if (tripId != null || !Prefs.mapSpeedometer(act) || !fresh) {
+        if (!Prefs.mapSpeedometer(act) || !fresh) {
             if (g.visibility != View.GONE) { g.visibility = View.GONE; fitSideButtonsSoon() }
             return
         }
@@ -947,7 +904,7 @@ class MapFragment : Fragment() {
 
     /**
      * The gauge sits bottom left, just above whatever is at the bottom of the screen on that side: the filter chips, the
-     * Record bar, the arrival bar or place card, or the small pane's row of round buttons (which may ride above the arrival
+     * arrival bar or place card, or the small pane's row of round buttons (which may ride above the arrival
      * bar). Only moved, never resized: no layout pass of its own.
      */
     private fun placeGauge() {
@@ -957,7 +914,7 @@ class MapFragment : Fragment() {
         if (embedded && g.paneHeight != b.root.height) { g.paneHeight = b.root.height; g.requestLayout() }
         val d = resources.displayMetrics.density
         var top = b.root.height.toFloat() - (if (embedded) 0 else bottomInset)
-        for (p in listOf(b.navCard, b.navBar, b.mapFilterScroll, b.controls)) {
+        for (p in bottomPanels(b)) {
             if (p.visibility == View.VISIBLE && p.height > 0) top = minOf(top, (b.bottomPanel.top + p.top).toFloat())
         }
         val row = b.compactControls
@@ -988,7 +945,7 @@ class MapFragment : Fragment() {
     }
 
     /**
-     * Full screen map hiding even more: the toolbar, the status and navigation bars, the filter chips, the Record bar and the
+     * Full screen map hiding even more: the toolbar, the status and navigation bars, the filter chips and the
      * status line go; the map, its round buttons, the speedometer, the alert cards and the turn banner and arrival bar while
      * guiding stay (the credit line too - it is the map's licence).
      */
@@ -1004,7 +961,6 @@ class MapFragment : Fragment() {
         bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (on || Prefs.fullscreen(act)) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
         b.mapFilterScroll.visibility = if (on) View.GONE else View.VISIBLE
-        b.controls.visibility = if (on || Navigator.active) View.GONE else View.VISIBLE
         layoutBottomInset()
         renderLive()
         fitSideButtonsSoon()
@@ -1054,9 +1010,9 @@ class MapFragment : Fragment() {
         if (!alive) return
         lastFix = fix
         gpsFix = fix
-        if (shouldRecenter(Prefs.mapAutoRecenter(act), following, tripId == null, Navigator.active, if (fix.hasSpeed()) fix.speed else 0f,
+        if (shouldRecenter(Prefs.mapAutoRecenter(act), following, Navigator.active, if (fix.hasSpeed()) fix.speed else 0f,
                 nav?.cardShown == true, android.os.SystemClock.elapsedRealtime() - touchedAt, Prefs.mapRecenterSec(act) * 1000L)) setFollow(true, quiet = true)
-        if (tripId == null && !Navigator.active && Prefs.mapSpeedometer(act) && Prefs.mapSpeedLimitLive(act) && fix.hasSpeed())
+        if (!Navigator.active && Prefs.mapSpeedometer(act) && Prefs.mapSpeedLimitLive(act) && fix.hasSpeed())
             com.rfsentinel.app.nav.SpeedLimits.Live.onFix(fix.latitude, fix.longitude, fix.speed)
         updateGauge()
         val m = map?.takeIf { it.puckOn } ?: return
@@ -1074,7 +1030,7 @@ class MapFragment : Fragment() {
         }
         // 3D: re-aim only when the speed changed enough to matter (no constant zoom pumping).
         val base = Prefs.mapDefaultZoom(act)
-        val drives = is3d() || (tripId == null && Prefs.mapHeadingUp(act))
+        val drives = is3d() || Prefs.mapHeadingUp(act)
         // Zoom in as a turn comes up while guided, out again after it (the speed's own zoom otherwise).
         val target = (if (drives) zoomFor(smoothKmh, base) else base) + turnBoost()
         val now = android.os.SystemClock.elapsedRealtime()
@@ -1158,7 +1114,7 @@ class MapFragment : Fragment() {
 
     // ---- North up / heading up / 3D --------------------------------------------------------------------
 
-    private fun is3d() = tripId == null && Prefs.map3d(act) && Prefs.mapHeadingUp(act)
+    private fun is3d() = Prefs.map3d(act) && Prefs.mapHeadingUp(act)
 
     /**
      * Points the camera for the mode: following you north up, turning with your heading, or the 3D
@@ -1168,7 +1124,7 @@ class MapFragment : Fragment() {
     private fun applyMode(animate: Boolean) {
         val m = map?.takeIf { it.puckOn } ?: return
         val ms = if (animate) 1_000L else 0L
-        if (!following || tripId != null) {
+        if (!following) {
             m.follow(MapEngine.Follow.NONE, null, 0.0, null, 0)
             return
         }
@@ -1215,7 +1171,7 @@ class MapFragment : Fragment() {
     /** After the pane's panels moved (the arrival bar and the buttons above it appeared), the arrow is placed again if it should move. */
     private fun refollowForPanels() {
         val b = _binding ?: return
-        if (!embedded || !following || tripId != null || b.map.height == 0) return
+        if (!embedded || !following || b.map.height == 0) return
         val want = followPadding(b.map.height, if (is3d()) ARROW_HEIGHT else 0.5)
         val had = lastFollowPad
         if (want != null && (had == null || kotlin.math.abs(want - had) > 8.0)) applyMode(animate = false)
@@ -1224,7 +1180,6 @@ class MapFragment : Fragment() {
     /** The map button: north up -> heading up -> 3D driving view -> north up. */
     private fun setupOrientationButton() {
         val btn = binding.orientationButton
-        if (tripId != null) { btn.visibility = View.GONE; return }
         btn.setOnClickListener {
             val prefs = Prefs
             val heading = prefs.mapHeadingUp(act); val tilt = prefs.map3d(act)
@@ -1290,13 +1245,6 @@ class MapFragment : Fragment() {
         androidx.appcompat.widget.TooltipCompat.setTooltipText(binding.centerButton, binding.centerButton.contentDescription)
     }
 
-    /** A saved trace: glides to where you are (the map doesn't follow you there). */
-    private fun centerOnMe() {
-        val p = myPosition() ?: TripRecorder.lastPoint()?.let { it.lat to it.lon }
-        if (p != null) map?.easeTo(p.first, p.second, ms = 600)
-        else Toast.makeText(act, "Waiting for a GPS fix...", Toast.LENGTH_SHORT).show()
-    }
-
     /** The best position known before this screen's own GPS answers: the freshest precise fix from any source (see [MapGps.best]). */
     private fun knownFix(): Location? = MapGps.best(listOf(ScanForegroundService.lastFix, com.rfsentinel.app.nav.Navigator.lastFix, systemLastKnown()))
 
@@ -1310,13 +1258,13 @@ class MapFragment : Fragment() {
         }.getOrNull()
     }
 
-    /** Remembers where the live map is looking, so it can open there next time. */
+    /** Remembers the live map's zoom (never where it looked: without GPS positions saved, the map doesn't keep one). */
     private fun saveView() {
-        if (tripId != null || args.containsKey(EXTRA_CENTER_LAT) || args.containsKey(EXTRA_AIRCRAFT) || args.containsKey(EXTRA_WAZE)) return
+        if (args.containsKey(EXTRA_CENTER_LAT) || args.containsKey(EXTRA_AIRCRAFT) || args.containsKey(EXTRA_WAZE)) return
         val cam = map?.camera ?: return
         if (kotlin.math.abs(cam.lat) < 1e-4 && kotlin.math.abs(cam.lon) < 1e-4) return // it never looked anywhere
         if (startedOnWorld) return
-        Prefs.saveMapView(act, cam.lat, cam.lon, MapStart.savedZoom(cam.zoom))
+        Prefs.saveMapZoom(act, MapStart.savedZoom(cam.zoom))
     }
 
     // ---- Lifecycle (the map engine needs every step) ------------------------------------------------
@@ -1330,11 +1278,11 @@ class MapFragment : Fragment() {
         pickUpShared()
         applyMarker() // back from Settings > Map: a new marker shows at once
         startGps()
-        if (tripId == null) { ripples.removeCallbacks(rippleFrame); ripples.post(rippleFrame) }
+        ripples.removeCallbacks(rippleFrame); ripples.post(rippleFrame)
         com.rfsentinel.app.limits.SchoolZones.start(act) // drawn once loaded (the next redraw)
         com.rfsentinel.app.alpr.CameraUpdate.start(act) // the built-in camera list's monthly refresh
         // Precise GPS while the map is on screen.
-        if (tripId == null) ScanForegroundService.mapShown(act)
+        ScanForegroundService.mapShown(act)
         com.rfsentinel.app.alpr.CctvStore.onChanged = { activity?.runOnUiThread { if (alive) rf?.safe("static") { rf?.maybeRedrawStatic(force = true); renderLive() } } }
         // Back from Settings > Map: show what's switched on now (and nothing that was switched off).
         // The saved cameras first: right after the app starts they may still be loading, and a map drawn without
@@ -1360,7 +1308,7 @@ class MapFragment : Fragment() {
         shareView()
         stopGps()
         ripples.removeCallbacks(rippleFrame)
-        if (tripId == null) ScanForegroundService.mapHidden(act)
+        ScanForegroundService.mapHidden(act)
         engine?.onPause()
         super.onPause()
     }
@@ -1391,9 +1339,9 @@ class MapFragment : Fragment() {
 
     // ---- Filter chips ---------------------------------------------------------------------------------
 
-    /** The full screen live map's chips (none embedded or on a saved trace). */
+    /** The full screen map's chips (none embedded). */
     private fun setupFilterChips() {
-        if (embedded || tripId != null) {
+        if (embedded) {
             binding.mapFilterScroll.visibility = View.GONE
             filter = MapFilter.ALL
             return
@@ -1458,31 +1406,10 @@ class MapFragment : Fragment() {
     // ---- Live mode ----------------------------------------------------------------
 
     private fun renderLive() {
-        if (!alive || tripId != null) return
-        val recording = TripRecorder.isRecording
-        val (accent, onAccent) = ChipStyle.accent(act)
-        // Every 3 s, mostly with nothing new: the buttons are restyled only when recording or the theme changed
-        // (each tint set again redraws the screen).
-        val recordKey = Triple(recording, accent, onAccent)
-        if (binding.recordButton.getTag(com.rfsentinel.app.R.id.visual_chip_color) != recordKey) {
-            binding.recordButton.setTag(com.rfsentinel.app.R.id.visual_chip_color, recordKey)
-            binding.recordButton.text = if (recording) "Stop recording" else "Record trace"
-            binding.recordButton.backgroundTintList = android.content.res.ColorStateList.valueOf(if (recording) 0xFFB3261E.toInt() else accent)
-            val recordFg = if (recording) 0xFFFFFFFF.toInt() else onAccent
-            binding.recordButton.setTextColor(recordFg)
-            binding.recordButton.iconTint = android.content.res.ColorStateList.valueOf(recordFg)
-            // Embedded: the round record button, red with a stop square while recording.
-            binding.recordFab.backgroundTintList = android.content.res.ColorStateList.valueOf(if (recording) 0xFFB3261E.toInt() else accent)
-            binding.recordFab.imageTintList = android.content.res.ColorStateList.valueOf(recordFg)
-            binding.recordFab.setImageResource(if (recording) com.rfsentinel.app.R.drawable.ic_car_stop else com.rfsentinel.app.R.drawable.ic_record)
-            binding.recordFab.contentDescription = if (recording) "Stop recording" else "Record trace"
-        }
-
+        if (!alive) return
         rf?.let { r -> r.safe("live") { r.drawLive() } }
         updateFilterCounts()
 
-        // Hidden with its X: stays hidden for this trace, comes back with the next one.
-        val showRec = recording && TripRecorder.activeTripId != recBannerHiddenFor
         val download = when {
             downloadsHidden -> null
             bulkStatus() != null -> bulkStatus() // a camera download's progress wins
@@ -1493,17 +1420,10 @@ class MapFragment : Fragment() {
         val cctv = rf?.cctvLine?.takeUnless { downloadsHidden }
         val status = when {
             download != null -> download
-            Navigator.active && !showRec -> null // the guidance banner is the status
+            Navigator.active -> null // the guidance banner is the status
             // In the small pane the place card needs the room: the scan status is on the main screen above it anyway.
-            embedded && nav?.cardShown == true && !showRec -> null
+            embedded && nav?.cardShown == true -> null
             !ScanForegroundService.isRunning -> "Not running - tap Start for camera and speed warnings"
-            showRec -> {
-                val mins = (System.currentTimeMillis() - TripRecorder.startedAt) / 60000
-                String.format(
-                    Locale.US, "● Recording %d:%02d · %s",
-                    mins / 60, mins % 60, com.rfsentinel.app.util.Units.trip(TripRecorder.distanceM)
-                )
-            }
             else -> null
         }
         // The small pane has no height to spare (scale, credit, speed and buttons share it): one short line each.
@@ -1518,104 +1438,25 @@ class MapFragment : Fragment() {
         // A small pane dragged very short: the round buttons stay usable, the status line gives way.
         val noRoom = embedded && rowCrowdsStatus(lines.size)
         binding.statusText.visibility = if (text.isEmpty() || noRoom || (immersive && !Navigator.active)) View.GONE else View.VISIBLE
-        downloadShown = download != null || cctv != null
-        val dismissable = (showRec || downloadShown) && binding.statusText.visibility == View.VISIBLE
+        val dismissable = (download != null || cctv != null) && binding.statusText.visibility == View.VISIBLE
         binding.statusDismiss.visibility = if (dismissable) View.VISIBLE else View.GONE
         binding.statusText.setPaddingRelative(binding.statusText.paddingStart, binding.statusText.paddingTop,
             ((if (dismissable) 48 else 12) * resources.displayMetrics.density).toInt(), binding.statusText.paddingBottom)
         updateGauge()
-        val statusTint = if (showRec) 0xFFB3261E.toInt() else 0xCC0B5C63.toInt()
+        // Every 3 s, mostly with nothing new: tinted once (each tint set again redraws the screen).
+        val statusTint = 0xCC0B5C63.toInt()
         if (binding.statusText.getTag(com.rfsentinel.app.R.id.visual_chip_color) != statusTint) {
             binding.statusText.setTag(com.rfsentinel.app.R.id.visual_chip_color, statusTint)
             binding.statusText.background.mutate().setTint(statusTint)
         }
     }
 
-    private fun toggleRecording() {
-        if (TripRecorder.isRecording) {
-            val id = TripRecorder.activeTripId
-            // Written in the app's scope: leaving the map (or rotating) mid-write must not lose the trace.
-            val app = act.application as com.rfsentinel.app.RFSentinelApp
-            val ended = TripRecorder.detach()
-            val saving = app.appScope.async { ended?.let { runCatching { TripRecorder.persist(app, it) } } }
-            viewLifecycleOwner.lifecycleScope.launch {
-                saving.await()
-                refreshServiceLocation()
-                val saved = id?.let { AppDatabase.getInstance(act).tripDao().get(it) }
-                if (saved != null) {
-                    MaterialAlertDialogBuilder(act)
-                        .setTitle("Trace saved")
-                        .setMessage(String.format(Locale.US, "%s\n%s",
-                            saved.name, com.rfsentinel.app.util.Units.trip(saved.distanceM)))
-                        .setPositiveButton("View") { _, _ -> openTrip(saved.id) }
-                        .setNeutralButton("Export") { _, _ -> Exporter.showTripExport(act, saved.id) }
-                        .setNegativeButton("Close", null)
-                        .show()
-                } else {
-                    Toast.makeText(act, "Nothing recorded (no GPS fix)", Toast.LENGTH_LONG).show()
-                }
-                renderLive()
-            }
-            return
-        }
-        if (Permissions.missingRequired(act).isNotEmpty()) {
-            Toast.makeText(act, "Grant location first (Start scanning on the main screen)", Toast.LENGTH_LONG).show()
-            return
-        }
-        viewLifecycleOwner.lifecycleScope.launch {
-            if (!ScanForegroundService.isRunning) {
-                runCatching { ScanForegroundService.start(act) }
-                delay(600)
-            }
-            TripRecorder.start(act)
-            refreshServiceLocation()
-            Toast.makeText(act, "Recording your trace - keeps going with the screen off", Toast.LENGTH_SHORT).show()
-            renderLive()
-        }
-    }
-
-    /** Tells the running service to switch location updates to trace mode (or back). */
+    /** Tells the running service to look at its location updates again (the cameras it warns about changed). */
     private fun refreshServiceLocation() {
         // Only a running scanner needs refreshing; sending it otherwise would start scanning.
         if (!ScanForegroundService.isRunning) return
         runCatching {
             act.startService(Intent(act, ScanForegroundService::class.java).setAction(ScanForegroundService.ACTION_REFRESH_LOCATION))
-        }
-    }
-
-    private fun openTrip(id: Long) {
-        startActivity(Intent(act, MapActivity::class.java).putExtra(EXTRA_TRIP_ID, id))
-    }
-
-    // ---- Trip mode ------------------------------------------------------------------
-
-    private fun loadTrip() {
-        val id = tripId ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
-            val dao = AppDatabase.getInstance(act).tripDao()
-            val t = dao.get(id) ?: run { act.finish(); return@launch }
-            trip = t
-            val all = dao.points(id).map { it.lat to it.lon }
-            if (!alive) return@launch
-            val r = rf
-            r?.safe("trip") { r.drawTrace(all, RfMap.PAST_TRACE_COLOR) }
-            val mins = ((t.endTime ?: System.currentTimeMillis()) - t.startTime) / 60000
-            binding.statusText.text = String.format(
-                Locale.US, "%s\n%s · %d:%02d · %s",
-                t.name, dateFmt.format(Date(t.startTime)), mins / 60, mins % 60, com.rfsentinel.app.util.Units.trip(t.distanceM)
-            )
-            binding.statusText.background.mutate().setTint(0xCC1F5FBF.toInt())
-            val m = map
-            if (all.isNotEmpty() && m != null && !centeredOnce) {
-                centeredOnce = true
-                binding.map.post {
-                    if (!alive) return@post
-                    r?.safe("frame") {
-                        if (all.size == 1) m.jumpTo(all[0].first, all[0].second, MapStart.DEFAULT_ZOOM - ZOOM_SHIFT)
-                        else m.fit(all, (48 * resources.displayMetrics.density).toInt())
-                    }
-                }
-            }
         }
     }
 
@@ -1672,61 +1513,19 @@ class MapFragment : Fragment() {
     }
 
     private fun addMenuItems(menu: Menu) {
-        if (tripId != null) {
-            menu.add(0, 1, 0, "Export trace...")
-            menu.add(0, 2, 1, "Rename")
-            menu.add(0, 3, 2, "Delete")
-        } else {
-            menu.add(0, 13, 1, "Check Waze now")
-            menu.add(0, 14, 2, "Waze status")
-            // The map's options live in Settings > Map.
-            menu.add(0, 12, 0, "Map settings").apply {
-                setIcon(com.rfsentinel.app.R.drawable.ic_settings)
-                setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            }
+        menu.add(0, 13, 1, "Check Waze now")
+        menu.add(0, 14, 2, "Waze status")
+        // The map's options live in Settings > Map.
+        menu.add(0, 12, 0, "Map settings").apply {
+            setIcon(com.rfsentinel.app.R.drawable.ic_settings)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
     }
 
-    private fun onMenuItem(itemId: Int): Boolean {
-        val id = tripId
-        return when (itemId) {
-            1 -> { id?.let { Exporter.showTripExport(act, it) }; true }
-            2 -> { id?.let { rename(it) }; true }
-            3 -> { id?.let { confirmDelete(it) }; true }
-            12 -> { openMapSettings(); true }
-            13 -> { WazeUi.checkNow(act); true }
-            14 -> { WazeUi.openStatus(act); true }
-            else -> false
-        }
-    }
-
-    private fun rename(id: Long) {
-        val input = EditText(act).apply { setText(trip?.name ?: ""); setSelection(text.length) }
-        MaterialAlertDialogBuilder(act)
-            .setTitle("Rename trace")
-            .setView(input)
-            .setPositiveButton("Save") { _, _ ->
-                viewLifecycleOwner.lifecycleScope.launch {
-                    AppDatabase.getInstance(act).tripDao().rename(id, input.text.toString().trim().ifEmpty { "Trace" })
-                    loadTrip()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun confirmDelete(id: Long) {
-        MaterialAlertDialogBuilder(act)
-            .setTitle("Delete this trace?")
-            .setMessage("The route is deleted from this phone.")
-            .setPositiveButton("Delete") { _, _ ->
-                viewLifecycleOwner.lifecycleScope.launch {
-                    AppDatabase.getInstance(act).tripDao().delete(id)
-                    com.rfsentinel.app.service.SdrTrack.delete(id)
-                    act.finish()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+    private fun onMenuItem(itemId: Int): Boolean = when (itemId) {
+        12 -> { openMapSettings(); true }
+        13 -> { WazeUi.checkNow(act); true }
+        14 -> { WazeUi.openStatus(act); true }
+        else -> false
     }
 }

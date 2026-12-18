@@ -11,7 +11,6 @@ import com.rfsentinel.app.online.PoliceAircraft
 import com.rfsentinel.app.online.WazePolice
 import com.rfsentinel.app.service.CellTowerStore
 import com.rfsentinel.app.service.ScanForegroundService
-import com.rfsentinel.app.service.TripRecorder
 import com.rfsentinel.app.util.Prefs
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -20,14 +19,12 @@ import org.json.JSONObject
 /**
  * RF Sentinel's map on its [MapEngine] (OpenFreeMap or Mapbox): the light or night style, and every
  * layer drawn on it - plate / speed / red-light cameras, CCTV with their view, cell towers, police
- * aircraft, Waze reports and the trace - with the same details on a tap as before. The screen around it ([MapFragment]) owns the buttons, the camera
+ * aircraft and Waze reports - with the same details on a tap as before. The screen around it ([MapFragment]) owns the buttons, the camera
  * and your position; this owns what is drawn.
  */
 internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine) {
 
     companion object {
-        const val TRACE_COLOR = "#E0622D"
-        const val PAST_TRACE_COLOR = "#1F5FBF"
         /** Vector zoom levels sit ~1 below the old raster map's for the same scale (512-pixel tiles). */
         const val CAMERAS_MIN_ZOOM = 8.0
         private const val CCTV_MIN_ZOOM = 11.0
@@ -40,7 +37,6 @@ internal class RfMap(private val activity: AppCompatActivity, val map: MapEngine
 
         private const val CONES = "rf-cctv-cones"
         private const val CAM_CONES = "rf-camera-cones"
-        private const val TRACE = "rf-trace"
         private const val TOWERS = "rf-towers"; private const val CCTV = "rf-cctv"; private const val CAMERAS = "rf-cameras"
 /** Waves around upcoming alerts ([com.rfsentinel.app.alpr.UpcomingAlerts]): one layer per ring, "rf-ripple-0".. */
 private const val RIPPLE = "rf-ripple"
@@ -69,8 +65,6 @@ private const val SCHOOL_MIN_ZOOM = 12.0
         internal fun a(vararg v: Any) = JSONArray().apply { v.forEach { put(it) } }
     }
 
-    /** A saved trace is shown (no live layers; its own route). */
-    var tripMode = false
     var filter = MapFilter.ALL
     var isDark = false; private set
     /** What the CCTV layer is doing, for the status line (null while the layer is off). */
@@ -131,7 +125,7 @@ private const val SCHOOL_MIN_ZOOM = 12.0
 
     /** Every layer, as map style JSON (the same on both engines). */
     private fun addLayers() {
-        listOf(NAV_ROUTES, NAV_PLACES, SCHOOL, CONES, CAM_CONES, TRACE, TOWERS, CCTV, RIPPLE, CAMERAS, WAZE, AIRCRAFT)
+        listOf(NAV_ROUTES, NAV_PLACES, SCHOOL, CONES, CAM_CONES, TOWERS, CCTV, RIPPLE, CAMERAS, WAZE, AIRCRAFT)
             .forEach { map.addSource(it) }
         fun get(k: String) = a("get", k)
         val color = a("to-color", get("color"))
@@ -182,8 +176,6 @@ private const val SCHOOL_MIN_ZOOM = 12.0
             layer("$CAM_CONES-fill", "fill", CAM_CONES, minzoom = CAMERA_CONE_ZOOM, paint = o("fill-color" to color, "fill-opacity" to get("opacity"))),
             layer("$CAM_CONES-line", "line", CAM_CONES, minzoom = CAMERA_CONE_ZOOM,
                 paint = o("line-color" to color, "line-width" to 1.2, "line-opacity" to a("*", get("opacity"), 2.5))),
-            layer(TRACE, "line", layout = o("line-cap" to "round", "line-join" to "round"),
-                paint = o("line-color" to color, "line-width" to 5.0)),
             layer(TOWERS, "symbol", layout = o("icon-image" to "rf-tower", *overlap)),
             layer(CCTV, "symbol", minzoom = CCTV_MIN_ZOOM, layout = o("icon-image" to get("icon"), *overlap)),
             // Upcoming alerts: rings growing out from under the icon, flat on the road in 3D; sized and faded by [animateRipples].
@@ -282,13 +274,7 @@ private const val SCHOOL_MIN_ZOOM = 12.0
             listOfNotNull(end?.let { GeoJson.feature(GeoJson.point(it.first, it.second), "end" to true) }))
     }
 
-    /** A route: the trace being recorded (orange) or a saved one (blue). */
-    fun drawTrace(points: List<Pair<Double, Double>>, color: String) {
-        if (!ready()) return
-        set(TRACE, if (points.size < 2) emptyList() else listOf(GeoJson.feature(GeoJson.line(points), "color" to color)))
-    }
-
-    /** Fast-changing live layers, every few seconds: Waze, aircraft, the trace. */
+    /** Fast-changing live layers, every few seconds: Waze and aircraft. */
     fun drawLive() {
         if (!ready()) return
         val waze = if (filter == MapFilter.ALL || filter == MapFilter.WAZE) WazePolice.latest else emptyList()
@@ -316,9 +302,6 @@ private const val SCHOOL_MIN_ZOOM = 12.0
                     hit.label.substringAfter(": ", hit.label).take(28), p.altitudeFt?.takeIf { it > 0 }?.let { com.rfsentinel.app.util.Units.altitude(it) }
                 ).joinToString(" · "))
         })
-
-        val trace = if (TripRecorder.isRecording) TripRecorder.livePoints() else emptyList()
-        drawTrace(trace.map { it.lat to it.lon }, TRACE_COLOR)
     }
 
     /**
@@ -327,7 +310,6 @@ private const val SCHOOL_MIN_ZOOM = 12.0
      */
     fun maybeRedrawStatic(force: Boolean = false) {
         if (!ready()) return
-        if (tripMode) { clearStatic(); return }
         towerCount = CellTowerStore.all(activity).count { it.bestLat != null }
         if (map.camera.zoom < CAMERAS_MIN_ZOOM) {
             if (force) clearStatic()
@@ -408,7 +390,7 @@ private const val SCHOOL_MIN_ZOOM = 12.0
 
     /** The CCTV layer's state for the status line, as before; [view] null = the layer is off. */
     private fun updateCctvLine(view: MapEngine.Box?) {
-        if (!Prefs.showCctv(activity) || tripMode) { cctvLine = null; return }
+        if (!Prefs.showCctv(activity)) { cctvLine = null; return }
         val store = CctvStore
         if (view == null) {
             cctvLine = store.progress?.let { "CCTV: downloading around you, $it" }

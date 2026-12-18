@@ -19,7 +19,6 @@
     <item android:id="@+id/action_history_menu" android:title="History" app:showAsAction="never">
         <menu>
             <item android:id="@+id/action_match_log" android:title="Match history" />
-            <item android:id="@+id/action_traces" android:title="Recorded traces" />
             <item android:id="@+id/action_history" android:title="History map &amp; timeline" />
         </menu>
     </item>
