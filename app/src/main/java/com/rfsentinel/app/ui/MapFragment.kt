@@ -885,6 +885,7 @@ class MapFragment : Fragment() {
     /**
      * Your speed and the posted limit, in the corner. The speed is the GPS's own (hidden when there is no recent
      * fix); the limit comes with the route while you are guided, else from the opt-in lookup of the road you are on.
+     * Where none is found, the last limit found stays on the sign, faded (shared with the warnings: RoadLimits).
      */
     private fun updateGauge() {
         val b = _binding ?: return
@@ -895,10 +896,12 @@ class MapFragment : Fragment() {
             if (g.visibility != View.GONE) { g.visibility = View.GONE; fitSideButtonsSoon() }
             return
         }
-        // NSW's built-in speed zones first (offline, school zones included), then the route / route server.
-        val limit = runCatching { com.rfsentinel.app.limits.RoadLimits.current(act, fix!!)?.kmh }.getOrNull()
+        // NSW's built-in speed zones first (offline, school zones included), then the route / route server; else the
+        // last one found, held.
+        val limit = runCatching { com.rfsentinel.app.limits.RoadLimits.current(act, fix!!) }.getOrNull()
         val wasShown = g.visibility == View.VISIBLE
-        g.set(fix!!.speed * 3.6f, limit, com.rfsentinel.app.nav.NavFormat.miles(act), rf?.isDark ?: darkTiles())
+        g.set(fix!!.speed * 3.6f, limit?.kmh, com.rfsentinel.app.nav.NavFormat.miles(act), rf?.isDark ?: darkTiles(),
+            limitHeld = limit?.held == true)
         if (!wasShown) fitSideButtonsSoon()
     }
 

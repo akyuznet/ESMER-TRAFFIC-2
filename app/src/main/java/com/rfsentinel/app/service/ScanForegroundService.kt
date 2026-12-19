@@ -521,7 +521,11 @@ class ScanForegroundService : Service() {
     private fun gpsQuality(loc: Location) =
         loc.provider != LocationManager.NETWORK_PROVIDER && (!loc.hasAccuracy() || loc.accuracy <= 50f)
 
-    /** The posted limit here (built-in NSW zones and school zones, else the route's); the zones load on first use. */
+    /**
+     * The posted limit here (built-in NSW zones and school zones, else the route's); where none is found, the last one
+     * found, held (the same one the map's sign shows), for the over-speed warning and the close warning's fallback
+     * limit alike. The zones load on first use.
+     */
     private fun roadLimit(loc: Location): com.rfsentinel.app.limits.RoadLimits.Limit? {
         if (!limitsReady) {
             limitsReady = true

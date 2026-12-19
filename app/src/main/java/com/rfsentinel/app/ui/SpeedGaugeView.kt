@@ -14,7 +14,8 @@ import kotlin.math.roundToInt
  * The map's speedometer: your speed in a rounded card, and beside it the posted limit as a road sign (a red ring,
  * as in most of the world, or a white plate with "SPEED LIMIT" where distances are in miles). Your speed turns red
  * while you are over the limit. Sized from the screen, so it suits a small phone and a tablet alike; draws nothing
- * until it has a speed.
+ * until it has a speed. A limit held from before (none found here: [com.rfsentinel.app.limits.LimitHold]) is drawn
+ * faded ([HELD_ALPHA]), so it reads as the last one known.
  */
 class SpeedGaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
 
@@ -22,6 +23,9 @@ class SpeedGaugeView @JvmOverloads constructor(context: Context, attrs: Attribut
     private val box = RectF()
     private var speed: Int? = null
     private var limit: Int? = null
+    /** The limit is the last one known, not found here: the sign is drawn faded. */
+    internal var held = false
+        private set
     private var miles = false
     private var dark = false
     private val d = resources.displayMetrics.density
@@ -36,16 +40,21 @@ class SpeedGaugeView @JvmOverloads constructor(context: Context, attrs: Attribut
         return if (paneHeight > 0) min(u, (paneHeight / 4.5f).coerceAtLeast(40 * d)) else u
     }
 
-    /** [speedKmh] null = no speed yet (hidden); [limitKmh] null = no limit known (no sign). Both in km/h; shown in mph when [miles]. */
-    fun set(speedKmh: Float?, limitKmh: Int?, miles: Boolean, dark: Boolean) {
+    /**
+     * [speedKmh] null = no speed yet (hidden); [limitKmh] null = no limit known (no sign). Both in km/h; shown in mph
+     * when [miles]. [limitHeld]: the limit is the last one known, not found here (a faded sign).
+     */
+    fun set(speedKmh: Float?, limitKmh: Int?, miles: Boolean, dark: Boolean, limitHeld: Boolean = false) {
         val s = speedKmh?.let { (if (miles) it / 1.609344f else it).roundToInt().coerceAtLeast(0) }
         val l = limitKmh?.let { com.rfsentinel.app.nav.SpeedLimits.shown(it, miles) }
+        val h = l != null && limitHeld
         val want = if (s == null) GONE else VISIBLE
         if (visibility != want) visibility = want
-        if (s == speed && l == limit && miles == this.miles && dark == this.dark) return
-        speed = s; limit = l; this.miles = miles; this.dark = dark
+        if (s == speed && l == limit && h == held && miles == this.miles && dark == this.dark) return
+        speed = s; limit = l; held = h; this.miles = miles; this.dark = dark
         contentDescription = if (s == null) null else
-            "Speed $s ${if (miles) "miles per hour" else "kilometres per hour"}" + (l?.let { ", limit $it" } ?: "")
+            "Speed $s ${if (miles) "miles per hour" else "kilometres per hour"}" +
+                (l?.let { if (h) ", last known limit $it" else ", limit $it" } ?: "")
         requestLayout(); invalidate()
     }
 
@@ -90,6 +99,8 @@ class SpeedGaugeView @JvmOverloads constructor(context: Context, attrs: Attribut
         val sign = u * 0.92f
         val cx = x0 + sign / 2; val cy = u / 2
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        // A held limit: the whole sign drawn at once, faded, so the map shows a little through it.
+        val layer = if (held) c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), HELD_ALPHA) else -1
         if (!miles) {
             // The round sign: white, a thick red ring, the number.
             paint.style = Paint.Style.FILL; paint.color = 0xFFFFFFFF.toInt()
@@ -114,5 +125,11 @@ class SpeedGaugeView @JvmOverloads constructor(context: Context, attrs: Attribut
             paint.textSize = sign * 0.46f
             c.drawText(l.toString(), cx, box.top + h * 0.80f, paint)
         }
+        if (layer >= 0) c.restoreToCount(layer)
+    }
+
+    companion object {
+        /** A held limit's sign: 60 % opaque (fresh: fully). */
+        const val HELD_ALPHA = 153
     }
 }

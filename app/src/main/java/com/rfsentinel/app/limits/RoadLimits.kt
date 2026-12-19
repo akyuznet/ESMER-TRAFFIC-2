@@ -12,6 +12,8 @@ import kotlin.math.floor
  *     with a school zone's lower limit during its hours on school days ([SchoolZones]).
  *  2. Elsewhere: the route's limits while navigating, or the route server's answer for the road you're on when
  *     Settings > Map > speed limit without a destination is on ([com.rfsentinel.app.nav.SpeedLimits]).
+ *
+ * When none knows, the last limit found is kept ([LimitHold], shared by the map screen and the warnings).
  */
 object RoadLimits {
 
@@ -21,7 +23,11 @@ object RoadLimits {
     /** Below this the GPS heading is drift, not a direction of travel. */
     private const val HEADING_KMH = 8f
 
-    data class Limit(val kmh: Int, val school: Boolean)
+    /** [held]: none was found here; the last one found, kept until a new one is (the map's sign shows it faded). */
+    data class Limit(val kmh: Int, val school: Boolean, val held: Boolean = false)
+
+    /** The last limit found, kept while none is; one for the map screen and the service alike. */
+    private val hold = LimitHold()
 
     fun key(lat: Double, lon: Double): Long {
         val x = floor(lat / TILE).toLong()
@@ -52,28 +58,40 @@ object RoadLimits {
     }
 
     /** NSW's limit (school zone included) at a position, or null outside NSW's data / off its roads. */
-    fun nswLimitAt(context: Context, lat: Double, lon: Double, heading: Float = -1f, now: LocalDateTime = LocalDateTime.now()): Limit? {
+    fun nswLimitAt(context: Context, lat: Double, lon: Double, heading: Float = -1f, now: LocalDateTime = LocalDateTime.now()): Limit? =
+        nswLookup(context, lat, lon, heading, now).first
+
+    /** NSW's limit at a position, and the road's own limit there (differs under a school zone; null when off its roads). */
+    private fun nswLookup(context: Context, lat: Double, lon: Double, heading: Float, now: LocalDateTime): Pair<Limit?, Int?> {
         val base = nsw(context)?.limitAt(lat, lon, heading = heading)?.takeIf { it > 0 }
         val school = if (SchoolZones.loaded) SchoolZones.limitAt(lat, lon, now) else null
-        return when {
+        val limit = when {
             school != null && (base == null || school < base) -> Limit(school, true)
             base != null -> Limit(base, false)
             else -> null
         }
+        return limit to base
     }
 
-    /** The limit in force for a fix, from the best source there is; null when none knows. */
-    fun current(context: Context, loc: Location): Limit? {
+    /**
+     * The limit in force for a fix, from the best source there is; when none knows, the last one found, marked
+     * [Limit.held] (never a school zone's that no longer applies: see [LimitHold]); null when none was ever found.
+     */
+    fun current(context: Context, loc: Location, now: LocalDateTime = LocalDateTime.now()): Limit? {
         val kmh = if (loc.hasSpeed()) loc.speed * 3.6f else 0f
         val heading = if (loc.hasBearing() && kmh >= HEADING_KMH) loc.bearing else -1f
-        nswLimitAt(context, loc.latitude, loc.longitude, heading)?.let { return it }
+        val (nswLimit, nswRoad) = nswLookup(context, loc.latitude, loc.longitude, heading, now)
+        if (nswLimit != null) return hold.update(nswLimit, nswRoad)
         val other = when {
             com.rfsentinel.app.nav.Navigator.active -> com.rfsentinel.app.nav.Navigator.speedLimitKmh()
             com.rfsentinel.app.util.Prefs.mapSpeedLimitLive(context) -> com.rfsentinel.app.nav.SpeedLimits.Live.now(loc.latitude, loc.longitude)
             else -> null
         }
-        return other?.takeIf { it > 0 }?.let { Limit(it, false) }
+        return hold.update(other?.takeIf { it > 0 }?.let { Limit(it, false) })
     }
+
+    /** Tests: forget the held limit. */
+    internal fun forgetHeld() = hold.clear()
 
     /** What is said when you're over: "Speed limit 60" (or "School zone, speed limit 40"). */
     fun phrase(limit: Limit): String {
