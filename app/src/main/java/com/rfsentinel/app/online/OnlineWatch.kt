@@ -29,7 +29,7 @@ class OnlineWatch(
     onCallout: (String) -> Unit = {},
     private val onAlert: (Alert) -> Unit
 ) {
-    /** A new sighting for the service to log and, if it clears the alert threshold, to alert on. */
+    /** A new sighting for the service to alert on, if it clears the alert threshold. */
     data class Alert(
         val hit: Hit,
         val lat: Double,
@@ -37,10 +37,8 @@ class OnlineWatch(
         val key: String,
         /** What to say aloud; null for the short word of the hit. */
         val spoken: String? = null,
-        /** Sound and voice, a notification only, or nothing beyond the log. */
+        /** Sound and voice, a notification only, or nothing beyond the list and map. */
         val level: WazePolice.Level = WazePolice.Level.LOUD,
-        /** False for a sighting already logged that only now clears the alert threshold. */
-        val log: Boolean = true,
         /** Shown quietly: off the road you're on ([com.rfsentinel.app.util.Prefs.voiceOnlyOnRoad]). */
         val offRoad: Boolean = false
     )
@@ -164,11 +162,9 @@ class OnlineWatch(
     private fun reportAircraft(hit: Hit, hex: String, lat: Double, lon: Double, loud: Boolean, now: Long, spoken: String? = null) {
         val key = if (loud) "$hex!" else hex
         if (now - (lastAircraftHit[key] ?: 0L) < AIRCRAFT_REPEAT_MS) return
-        // Logged already while it was far: the alert needn't log it again.
-        val loggedRecently = loud && now - (lastAircraftHit[hex] ?: 0L) < AIRCRAFT_REPEAT_MS
         lastAircraftHit[key] = now
         lastAircraftHit[hex] = now
-        onAlert(Alert(hit, lat, lon, "air:$hex", spoken, level = if (loud) WazePolice.Level.LOUD else WazePolice.Level.LOG, log = !loggedRecently))
+        onAlert(Alert(hit, lat, lon, "air:$hex", spoken, level = if (loud) WazePolice.Level.LOUD else WazePolice.Level.LOG))
     }
 
     private fun clock(t: Long) = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(t))

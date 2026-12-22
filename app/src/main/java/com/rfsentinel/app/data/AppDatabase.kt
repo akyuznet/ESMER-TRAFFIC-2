@@ -10,13 +10,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         // The trace tables are kept only so the schema (and its version) stays as it was: nothing uses them now (see TripEntity).
-        DetectionEntity::class, TripEntity::class, TripPointEntity::class
+        TripEntity::class, TripPointEntity::class,
+        PassedAlertEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
-    abstract fun detectionDao(): DetectionDao
+    abstract fun passedAlertDao(): PassedAlertDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
@@ -135,13 +136,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * History removed: the match history (detections) goes, with everything saved in it. The passed alerts log
+         * (Settings > Passed alerts log) gets its own table. The old trace tables stay as they were.
+         */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `detections`")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `passed_alerts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`time` INTEGER NOT NULL, `type` TEXT NOT NULL, `limitKmh` INTEGER, `limitSource` TEXT, `speedKmh` REAL, " +
+                    "`lat` REAL NOT NULL, `lon` REAL NOT NULL, `road` TEXT, `spotKey` TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_passed_alerts_time` ON `passed_alerts` (`time`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "rfsentinel.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build().also { INSTANCE = it }
             }
         }
     }

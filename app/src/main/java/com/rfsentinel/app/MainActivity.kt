@@ -13,9 +13,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.rfsentinel.app.databinding.ActivityMainBinding
 import com.rfsentinel.app.service.ScanForegroundService
 import com.rfsentinel.app.settings.SettingsActivity
-import com.rfsentinel.app.ui.DetectionLogActivity
 import com.rfsentinel.app.ui.MapFragment
-import com.rfsentinel.app.util.Exporter
 import com.rfsentinel.app.util.Permissions
 import com.rfsentinel.app.util.Prefs
 import com.rfsentinel.app.util.applySystemBarInsets
@@ -144,7 +142,6 @@ class MainActivity : AppCompatActivity() {
             }.getOrNull()
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Default) {
                 com.rfsentinel.app.ui.DemoData.seedAlerts(this@MainActivity, anchor)
-                anchor?.let { com.rfsentinel.app.ui.DemoData.seedHistory(this@MainActivity, it) }
             }
             // Made-up aircraft drifting around, for the map.
             lifecycleScope.launch {
@@ -666,15 +663,13 @@ class MainActivity : AppCompatActivity() {
         return when (item.itemId) {
             R.id.action_waze_now -> { com.rfsentinel.app.ui.WazeUi.checkNow(this); true }
             R.id.action_waze_status -> { com.rfsentinel.app.ui.WazeUi.openStatus(this); true }
-            R.id.action_match_log -> { startActivity(Intent(this, DetectionLogActivity::class.java)); true }
+            R.id.action_pass_log -> { startActivity(Intent(this, com.rfsentinel.app.ui.PassLogActivity::class.java)); true }
             R.id.action_settings -> { startActivity(Intent(this, SettingsActivity::class.java)); true }
             R.id.action_fullscreen -> {
                 Prefs.setFullscreen(this, !Prefs.fullscreen(this))
                 (application as RFSentinelApp).applyFullscreen(this)
                 true
             }
-            R.id.action_export -> { Exporter.showExportMenu(this); true }
-            R.id.action_history -> { startActivity(Intent(this, com.rfsentinel.app.ui.HistoryActivity::class.java)); true }
             // Like a radar detector's mute: a tap snoozes for the set length; muted or snoozed, a tap brings the sound back.
             R.id.action_mute -> {
                 if (Prefs.alertsSilenced(this)) soundOn() else snoozeFor(Prefs.snoozeMinutes(this))

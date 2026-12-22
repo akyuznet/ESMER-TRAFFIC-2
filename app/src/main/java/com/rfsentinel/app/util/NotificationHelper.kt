@@ -200,7 +200,7 @@ object NotificationHelper {
     }
 
     /**
-     * Adds the alert to the recent-alerts list (Android Auto). No position is kept with it, like the match history.
+     * Adds the alert to the recent-alerts list (Android Auto; in memory only). No position is kept with it.
      */
     private fun recordAlert(
         context: Context, key: String, mac: String?, hit: Hit, rssi: Int?, following: Boolean,

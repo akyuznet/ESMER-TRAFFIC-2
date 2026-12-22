@@ -331,7 +331,7 @@ class WazeWatch(
                 quietlyShown += id
                 fired = true
                 com.rfsentinel.app.alpr.UpcomingAlerts.add("waze:$id", s.report.lat, s.report.lon, now)
-                onAlert(OnlineWatch.Alert(s.hit, s.report.lat, s.report.lon, "waze:$id", null, WazePolice.Level.NOTIFY, log = first, offRoad = true))
+                onAlert(OnlineWatch.Alert(s.hit, s.report.lat, s.report.lon, "waze:$id", null, WazePolice.Level.NOTIFY, offRoad = true))
                 continue
             }
             // Shown quietly while off your road, and on it now: say it this time, and watch it for the close warning.
@@ -339,7 +339,7 @@ class WazeWatch(
                 alerted -= id
                 if (s.report.type == WazePolice.Type.POLICE) com.rfsentinel.app.alpr.UpcomingAlerts.setClose("waze:$id",
                     com.rfsentinel.app.alpr.UpcomingAlerts.Close(com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source.WAZE_POLICE,
-                        if (s.report.subtype == "POLICE_WITH_MOBILE_CAMERA") "Mobile speed camera" else "Police"))
+                        if (s.report.subtype == "POLICE_WITH_MOBILE_CAMERA") com.rfsentinel.app.alpr.UpcomingAlerts.Close.WAZE_MOBILE_CAMERA else "Police"))
             }
             if (id !in seen && id !in alerted && waitingForRoad(s)) continue
 
@@ -353,7 +353,7 @@ class WazeWatch(
                     // Police (and their mobile speed cameras) get the loud close warning when you're speeding.
                     close = if (s.report.type != WazePolice.Type.POLICE) null
                         else com.rfsentinel.app.alpr.UpcomingAlerts.Close(com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source.WAZE_POLICE,
-                            if (s.report.subtype == "POLICE_WITH_MOBILE_CAMERA") "Mobile speed camera" else "Police"))
+                            if (s.report.subtype == "POLICE_WITH_MOBILE_CAMERA") com.rfsentinel.app.alpr.UpcomingAlerts.Close.WAZE_MOBILE_CAMERA else "Police"))
             val eligible = s.hit.confidence >= threshold
             if (first || (eligible && id !in alerted)) {
                 if (eligible) alerted += id
@@ -361,7 +361,7 @@ class WazeWatch(
                 calledBand.putIfAbsent(id, bandFor(s.distanceM))
                 onAlert(OnlineWatch.Alert(
                     s.hit, s.report.lat, s.report.lon, "waze:$id",
-                    Spoken.waze(context, s.report.type, s.distanceM, s.where.side), s.level, log = first
+                    Spoken.waze(context, s.report.type, s.distanceM, s.where.side), s.level
                 ))
             } else if (approachOn && s.level == WazePolice.Level.LOUD && eligible &&
                 s.trend == WazeTrend.Trend.CLOSING && s.where.side != WazePolice.Side.BEHIND

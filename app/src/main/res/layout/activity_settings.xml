@@ -99,17 +99,6 @@
                     android:layout_weight="1"
                     android:text="Remove image" />
             </LinearLayout>
-
-            <TextView android:id="@+id/listSizeLabel" style="@style/SettingsLabel" android:text="List size" />
-
-            <RadioGroup
-                style="@style/SettingsControl"
-                android:id="@+id/listSizeGroup">
-
-                <RadioButton style="@style/SettingsControl" android:id="@+id/listSizeRegular" android:text="Regular" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/listSizeCompact" android:text="Compact" />
-                <RadioButton style="@style/SettingsControl" android:id="@+id/listSizeDense" android:text="Dense" />
-            </RadioGroup>
         </LinearLayout>
 
         <!-- ================= What to detect ================= -->
@@ -504,15 +493,6 @@
         <TextView android:id="@+id/headerData" style="@style/SettingsHeader" android:text="Data" />
         <LinearLayout style="@style/SettingsControl" android:id="@+id/sectionData" android:orientation="vertical">
 
-            <TextView android:id="@+id/retentionLabel" style="@style/SettingsLabel" android:text="Keep history for" />
-
-            <EditText
-                style="@style/SettingsControl"
-                android:id="@+id/retentionInput"
-                android:hint="90"
-                android:importantForAutofill="no"
-                android:inputType="number" />
-
             <Button
                 android:id="@+id/backupSettingsButton"
                 style="@style/SettingsOutlinedButton"
@@ -523,17 +503,6 @@
                 android:id="@+id/restoreSettingsButton"
                 style="@style/SettingsOutlinedButton"
                 android:text="Restore settings from a file" />
-
-            <Button
-                android:id="@+id/exportAllButton"
-                style="@style/SettingsOutlinedButton"
-                android:layout_marginTop="8dp"
-                android:text="Export match history" />
-
-            <Button
-                android:id="@+id/clearLogButton"
-                style="@style/SettingsTextButton"
-                android:text="Clear match history" />
         </LinearLayout>
 
         <!-- ================= Lists, tools & about ================= -->

@@ -26,8 +26,6 @@ import com.rfsentinel.app.RFSentinelApp
 import com.rfsentinel.app.alpr.AlprStore
 import com.rfsentinel.app.alpr.KnownCameras
 import com.rfsentinel.app.data.AlertKind
-import com.rfsentinel.app.data.AppDatabase
-import com.rfsentinel.app.data.DetectionEntity
 import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.detect.Hit
 import com.rfsentinel.app.ui.StatusWidget
@@ -87,6 +85,8 @@ class ScanForegroundService : Service() {
         /** Each periodic job holds a short wake lock only while it runs. */
         private const val WAKE_SLICE_MS = 10_000L
         private const val KNOWN_ALPR_REPEAT_MS = 30 * 60_000L
+        /** The passed alerts log drops its old records this often while scanning runs (and after each new one). */
+        private const val PASS_LOG_PRUNE_MS = 60 * 60_000L
         /** A camera waits this long for the map's roads along your way before the plain heading test decides. */
         private const val CAMERA_ROAD_HOLD_MS = 5_000L
         private const val CELL_CHECK_MS = 15_000L
@@ -210,6 +210,7 @@ class ScanForegroundService : Service() {
         if (closeNow != closeAhead) { closeAhead = closeNow; updateLocationUpdates() } // a fix every second near one
         checkCloseWarning(it, closeSources)
         checkOverSpeed(it)
+        checkPassed(it)
         cellMonitor?.onLocation(it)
     }
 
@@ -481,15 +482,41 @@ class ScanForegroundService : Service() {
         locationListening = false
     }
 
-    /** A match into the history, without where you were (positions are never kept with matches). */
-    private fun logDetection(mac: String, source: String, hit: Hit, now: Long, rssi: Int = 0) {
-        val row = DetectionEntity(
-            mac = mac, label = hit.label, source = source, rssi = rssi, timestamp = now,
-            category = hit.category.name, confidence = hit.confidence, evidence = hit.evidence
-        )
-        serviceScope.launch {
-            AppDatabase.getInstance(this@ScanForegroundService).detectionDao().insert(row)
+    private val passWatch = com.rfsentinel.app.limits.PassWatch()
+
+    /**
+     * Settings > Passed alerts log: a record each time you drive past a speed or red-light camera, a Waze police report or
+     * a Waze mobile speed camera that warned, taken where you were closest to it ([com.rfsentinel.app.limits.PassWatch]).
+     * Off by default. Costs a distance per warned spot each fix; the road's limit is the one the other checks already found.
+     */
+    private fun checkPassed(loc: Location) {
+        if (!Prefs.passLog(this)) { passWatch.clear(); return }
+        if (!gpsQuality(loc)) return
+        val passes = passWatch.onFix(com.rfsentinel.app.alpr.UpcomingAlerts.current(), loc.latitude, loc.longitude,
+            if (loc.hasSpeed()) loc.speed else null, System.currentTimeMillis(), { roadLimit(loc) }) { key ->
+            // A Waze report knows its street; looked up once, while it is still current.
+            if (key.startsWith("waze:")) com.rfsentinel.app.online.WazePolice.current(key.substringAfter(':'))?.report?.street?.trim()?.ifEmpty { null }
+            else null
         }
+        for (p in passes) {
+            val row = com.rfsentinel.app.data.PassedAlertEntity(time = p.time, type = p.target.type.name, limitKmh = p.limit?.kmh,
+                limitSource = p.limit?.source?.name, speedKmh = p.speedKmh, lat = p.target.lat, lon = p.target.lon,
+                road = p.target.road ?: guidedRoad(), spotKey = p.target.key)
+            Log.i("PassLog", "${p.target.type.label} passed ${p.closestM.toInt()} m away at ${p.speedKmh?.toInt()} km/h, " +
+                "limit ${p.limit?.kmh} (${p.limit?.source}) (${p.target.key})")
+            serviceScope.launch {
+                runCatching { com.rfsentinel.app.data.PassLog.record(this@ScanForegroundService, row) }
+                    .onFailure { Log.w(TAG, "Passed alerts log: not saved", it) }
+            }
+        }
+    }
+
+    /** The road you are being guided along, while on the route; null otherwise. */
+    private fun guidedRoad(): String? {
+        if (!com.rfsentinel.app.nav.Navigator.active) return null
+        val st = com.rfsentinel.app.nav.Navigator.state ?: return null
+        if (st.offM > com.rfsentinel.app.nav.Navigator.OFF_ROUTE_M) return null
+        return com.rfsentinel.app.nav.Navigator.route?.steps?.getOrNull(st.stepIndex)?.name?.trim()?.ifEmpty { null }
     }
 
     /** The ways not to alert you about this: what its category has turned off (Settings › What to detect). */
@@ -531,8 +558,15 @@ class ScanForegroundService : Service() {
             limitsReady = true
             serviceScope.launch(Dispatchers.IO) { runCatching { com.rfsentinel.app.limits.RoadLimits.prepare(this@ScanForegroundService) } }
         }
+        // One lookup a fix: the over-speed, close warning and passed alerts log checks all ask for the same fix's limit.
+        if (loc === limitFix) return limitHere
         return runCatching { com.rfsentinel.app.limits.RoadLimits.current(this, loc) }.getOrNull()
+            .also { limitFix = loc; limitHere = it }
     }
+
+    /** The fix [roadLimit] last looked up, and its answer. */
+    private var limitFix: Location? = null
+    private var limitHere: com.rfsentinel.app.limits.RoadLimits.Limit? = null
 
     private val closeWarning = com.rfsentinel.app.limits.CloseWarning()
     /** A spot the close warning watches is ahead: the GPS gives a fix every second meanwhile. */
@@ -691,11 +725,13 @@ class ScanForegroundService : Service() {
         runCatching { wakeLock?.acquire(WAKE_SLICE_MS) }
     }
 
+    /** When the passed alerts log last dropped its old records: at the start, then about every [PASS_LOG_PRUNE_MS]. */
+    private var passLogPrunedAt = 0L
+
+    /** Settings > Passed alerts log > Keep records for: records older than that go (also after each new record). */
     private suspend fun pruneOldData() {
-        val days = Prefs.retentionDays(this)
-        if (days <= 0) return
-        val before = System.currentTimeMillis() - days * 24L * 60 * 60 * 1000
-        AppDatabase.getInstance(this).detectionDao().prune(before)
+        passLogPrunedAt = System.currentTimeMillis()
+        runCatching { com.rfsentinel.app.data.PassLog.prune(this) }.onFailure { Log.w(TAG, "Passed alerts log: old records not deleted", it) }
     }
 
     private fun startHousekeeping() {
@@ -707,6 +743,7 @@ class ScanForegroundService : Service() {
                 val text = "Watching for cameras and speed limits" + (com.rfsentinel.app.sdr.SdrRadio.p25Hold?.let { " · holding P25 talkgroup $it" } ?: "")
                 NotificationHelper.updateServiceNotification(this@ScanForegroundService, text)
                 StatusWidget.updateAll(this@ScanForegroundService)
+                if (System.currentTimeMillis() - passLogPrunedAt > PASS_LOG_PRUNE_MS) pruneOldData()
             }
         }
     }
@@ -714,7 +751,7 @@ class ScanForegroundService : Service() {
     /**
      * Fake-cell-tower check every 15 s: reads the cells the phone already sees
      * (passive, no extra permission beyond location). Probable signs alert; weak
-     * ones are only written to the match history.
+     * ones only show on the cell screen.
      */
     private fun startCellChecks() {
         cellJob?.cancel()
@@ -741,7 +778,6 @@ class ScanForegroundService : Service() {
         val prev = lastServing
         lastServing = serving
         if (prev == null || prev.key == serving.key || !Prefs.cellChangeAlerts(this)) return
-        val now = System.currentTimeMillis()
         val detail = "Your phone moved from ${prev.rat.label} cell ${prev.cellId} (area ${prev.area ?: "?"}) to " +
             "${serving.rat.label} cell ${serving.cellId} (area ${serving.area ?: "?"})" +
             (serving.operator?.let { " on $it" } ?: "") + (serving.dbm?.let { ", $it dBm" } ?: "") +
@@ -750,7 +786,6 @@ class ScanForegroundService : Service() {
         val off = alertsOff(hit.category)
         NotificationHelper.sendMapAlert(this, "cellchange", hit, com.rfsentinel.app.ui.CellTowersActivity::class.java, banner = AlertKind.BANNER !in off)
         AlertPlayer.play(this, hit.tier, "Cell tower changed", off = off)
-        logDetection("CELL " + serving.key, "CELL", hit, now, rssi = serving.dbm ?: 0)
     }
 
     /**
@@ -825,19 +860,15 @@ class ScanForegroundService : Service() {
             e.p25Nac != null -> "P25 radio nearby"
             else -> "Radio transmitting nearby"
         }
-        radioDetection(hit, "RADIO " + e.mhz + " MHz", e.snrDb, now, "radio:" + e.freqHz, spoken, e.confidence >= threshold)
+        radioAlert(hit, now, "radio:" + e.freqHz, spoken, e.confidence >= threshold)
     }
 
-    /** A radio [hit] into the detection history, and alerted when [alert]. [talkgroup]: a P25
-     *  alert, which also follows Settings › RTL-SDR radio › Talkgroup alerts. */
-    private fun radioDetection(hit: Hit, mac: String, rssi: Int, now: Long, key: String, spoken: String, alert: Boolean,
-                               talkgroup: Boolean = false) {
-        logDetection(mac, "SDR", hit, now, rssi = rssi)
-        // Dismissed from the list (swiped left): logged, no alert.
+    /** A radio [hit], alerted when [alert]. [talkgroup]: a P25 alert, which also follows Settings › RTL-SDR radio › Talkgroup alerts. */
+    private fun radioAlert(hit: Hit, now: Long, key: String, spoken: String, alert: Boolean, talkgroup: Boolean = false) {
+        // Dismissed from the list (swiped left): no alert.
         if (!alert || com.rfsentinel.app.data.AlertMutes.isMuted(this, key, now)) return
         val off = alertsOff(hit.category) + (if (talkgroup) Prefs.p25AlertsOff(this) else emptySet())
-        NotificationHelper.sendMapAlert(this, key, hit, com.rfsentinel.app.ui.DetectionLogActivity::class.java,
-            banner = AlertKind.BANNER !in off)
+        NotificationHelper.sendMapAlert(this, key, hit, banner = AlertKind.BANNER !in off)
         AlertPlayer.play(this, hit.tier, spoken, off = off)
     }
 
@@ -858,14 +889,14 @@ class ScanForegroundService : Service() {
             (if (row?.encrypted == true) "Encrypted. " else "") +
             "Heard on the site's control channel: the radios may be anywhere the site covers, not necessarily near you."
         val hit = Hit(Category.RADIO, "Talkgroup active: $called", P25_CONFIDENCE, detail, "P25 control channel (signalling only, no voice)")
-        radioDetection(hit, "P25 TG $tg", 0, System.currentTimeMillis(), "p25:$tg", "Talkgroup $called active",
+        radioAlert(hit, System.currentTimeMillis(), "p25:$tg", "Talkgroup $called active",
             P25_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
     }
 
     private val pagerAlertAt = HashMap<String, Long>()
 
     /**
-     * A page matching the watch list (Settings > RTL-SDR radio). Stays out of the detection history, and its text out of
+     * A page matching the watch list (Settings > RTL-SDR radio). Its text stays out of
      * the alert log: pages are memory only. Paging networks repeat a page, so one watch alerts once per [PAGER_ALERT_GAP_MS].
      */
     private fun onPagerPage(page: com.rfsentinel.app.sdr.PagerLog.Page) {
@@ -901,7 +932,7 @@ class ScanForegroundService : Service() {
             (if (call.emergency) " Marked as an emergency call." else "") + (if (call.encrypted) " Encrypted." else "")
         val hit = Hit(Category.RADIO, "P25 radio keyed up $near: $called", confidence, detail,
             "P25 control channel grant + SDR signal strength on the input (no voice)")
-        radioDetection(hit, "P25 radio ${call.source}", snr, now, "p25in:${call.tg ?: call.target}",
+        radioAlert(hit, now, "p25in:${call.tg ?: call.target}",
             "Radio keyed up $near, $called", confidence >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
     }
 
@@ -927,7 +958,7 @@ class ScanForegroundService : Service() {
             "only radios transmit, so this one is near you." + (on?.let { " Its talkgroup: $it." } ?: "")
         val hit = Hit(Category.RADIO, "P25 radio $near" + (on?.let { ": $it" } ?: ""), confidence, detail,
             "P25 control channel input + SDR signal strength (no voice)")
-        radioDetection(hit, "P25 radio ${msg.radio}", snr, now, "p25radio:${msg.radio}",
+        radioAlert(hit, now, "p25radio:${msg.radio}",
             "P25 radio $near", confidence >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
     }
 
@@ -967,7 +998,7 @@ class ScanForegroundService : Service() {
         val hit = Hit(Category.RADIO, "Vehicle following you (tire sensor)", TPMS_CONFIDENCE, detail, "SDR tire-pressure sensor ID (315 / 433 MHz)")
         val alert = TPMS_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO) && now - tpmsAlertAt >= TPMS_ALERT_GAP_MS
         if (alert) tpmsAlertAt = now
-        radioDetection(hit, "TPMS ${r.protocol} ${r.id}", 0, now, key, "Vehicle following you", alert)
+        radioAlert(hit, now, key, "Vehicle following you", alert)
     }
 
     private var p25UnusualAt = 0L
@@ -995,7 +1026,7 @@ class ScanForegroundService : Service() {
             "Busier than usual can mean an incident, an event or a planned operation. Heard on the site's control channel: " +
             "the radios may be anywhere the site covers."
         val hit = Hit(Category.RADIO, "Unusual activity: $called", P25_UNUSUAL_CONFIDENCE, detail, "P25 call log (signalling only, no voice)")
-        radioDetection(hit, "P25 TG ${u.tg}", 0, now, "p25u:${u.tg}", "Unusual activity on $called",
+        radioAlert(hit, now, "p25u:${u.tg}", "Unusual activity on $called",
             P25_UNUSUAL_CONFIDENCE >= Prefs.alertThreshold(this, Category.RADIO), talkgroup = true)
     }
 
@@ -1019,15 +1050,14 @@ class ScanForegroundService : Service() {
         (Prefs.categoryEnabled(this, Category.POLICE_REPORT) && Prefs.wazeReady(this))
 
     /**
-     * A police aircraft overhead or a Waze report: logged, and an alert above the threshold. What the alert
-     * does depends on its level (sound and voice, a notification only, or nothing beyond the log).
+     * A police aircraft overhead or a Waze report: an alert above the threshold. What the alert does depends on its
+     * level (sound and voice, a notification only, or nothing beyond the list and map).
      */
     private fun onOnlineHit(alert: com.rfsentinel.app.online.OnlineWatch.Alert) {
         val hit = alert.hit
         if (!Prefs.categoryEnabled(this, hit.category)) return
         val now = System.currentTimeMillis()
-        if (alert.log) logDetection(alert.key.substringBefore(':').uppercase() + " " + alert.key.substringAfter(':'), "ONLINE", hit, now)
-        // An aircraft or Waze report hidden from the list (swiped left): logged, no alert.
+        // An aircraft or Waze report hidden from the list (swiped left): no alert.
         if (alert.level != com.rfsentinel.app.online.WazePolice.Level.LOG &&
             // A circling aircraft you asked to hear about (Settings) alerts below the threshold: it's never strong.
             (hit.confidence >= Prefs.alertThreshold(this, hit.category) || hit.label == com.rfsentinel.app.online.PoliceAircraft.CIRCLING) &&
@@ -1066,9 +1096,7 @@ class ScanForegroundService : Service() {
 
     private fun onGnssAnomaly(a: com.rfsentinel.app.detect.GnssAnalyzer.Anomaly) {
         if (!Prefs.categoryEnabled(this, Category.GNSS)) return
-        val now = System.currentTimeMillis()
         val hit = Hit(Category.GNSS, a.title, a.confidence, a.detail, "Phone satellite receiver (heuristic, not proof)")
-        logDetection("GNSS " + a.key, "GNSS", hit, now)
         if (a.confidence >= Prefs.alertThreshold(this, hit.category)) {
             val off = alertsOff(hit.category)
             NotificationHelper.sendMapAlert(this, "gnss:" + a.key, hit, com.rfsentinel.app.ui.GnssActivity::class.java, banner = AlertKind.BANNER !in off)
@@ -1082,10 +1110,9 @@ class ScanForegroundService : Service() {
         lastCellAlert[a.key] = now
         CellMonitor.lastAnomaly = now to a
         val hit = Hit(Category.CELL_ANOMALY, a.title, a.confidence, a.detail, "Android cell info (heuristic, not proof)")
-        logDetection("CELL " + a.key.substringAfter(':'), "CELL", hit, now)
         if (a.confidence >= Prefs.alertThreshold(this, hit.category)) {
             val off = alertsOff(hit.category)
-            NotificationHelper.sendMapAlert(this, "cell:" + a.key, hit, com.rfsentinel.app.ui.DetectionLogActivity::class.java, banner = AlertKind.BANNER !in off)
+            NotificationHelper.sendMapAlert(this, "cell:" + a.key, hit, com.rfsentinel.app.ui.CellTowersActivity::class.java, banner = AlertKind.BANNER !in off)
             AlertPlayer.play(this, hit.tier, "Cell network warning", off = off)
         }
     }

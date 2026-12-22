@@ -13,7 +13,6 @@ import com.rfsentinel.app.util.Prefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -69,7 +68,6 @@ class WazeWatchTest {
         watch.ingest(listOf(report("a", 800.0)), WazePolice.VIA_DIRECT, 1_000L)
         assertEquals(1, alerts.size)
         val a = alerts[0]
-        assertTrue(a.log)
         assertEquals(Level.LOUD, a.level)
         assertEquals("waze:a", a.key)
         assertTrue(a.spoken!!, a.spoken!!.contains("800 meters"))
@@ -161,12 +159,10 @@ class WazeWatchTest {
     fun aWeakReportAlertsLaterWhenItClearsTheThreshold() {
         Prefs.setAlertThreshold(ctx, 99)
         watch.ingest(listOf(report("a", 800.0)), WazePolice.VIA_DIRECT, 1_000L)
-        assertEquals("seen and logged at once", 1, alerts.size)
-        assertTrue(alerts[0].log)
+        assertEquals("seen at once", 1, alerts.size)
         Prefs.setAlertThreshold(ctx, 50)
         watch.evaluate(2_000L, publish = false)
         assertEquals(2, alerts.size)
-        assertFalse("already logged: only the alert is repeated", alerts[1].log)
         watch.evaluate(3_000L, publish = false)
         assertEquals(2, alerts.size)
     }

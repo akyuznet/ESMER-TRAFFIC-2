@@ -15,13 +15,6 @@
     <item android:id="@+id/action_fullscreen" android:title="Fullscreen" android:checkable="true" app:showAsAction="never" />
     <item android:id="@+id/action_waze_now" android:title="Check Waze now" app:showAsAction="never" />
     <item android:id="@+id/action_waze_status" android:title="Waze status" app:showAsAction="never" />
-    <!-- Everything the app remembers, in one place. -->
-    <item android:id="@+id/action_history_menu" android:title="History" app:showAsAction="never">
-        <menu>
-            <item android:id="@+id/action_match_log" android:title="Match history" />
-            <item android:id="@+id/action_history" android:title="History map &amp; timeline" />
-        </menu>
-    </item>
-
-    <item android:id="@+id/action_export" android:title="Export..." app:showAsAction="never" />
+    <!-- The cameras and Waze police reports you drove past (Settings > Passed alerts log). -->
+    <item android:id="@+id/action_pass_log" android:title="Passed alerts log" app:showAsAction="never" />
 </menu>

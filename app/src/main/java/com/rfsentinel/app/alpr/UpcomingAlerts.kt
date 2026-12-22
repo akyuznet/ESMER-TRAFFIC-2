@@ -23,6 +23,11 @@ object UpcomingAlerts {
     data class Close(val source: Source, val what: String, val limitKmh: Int? = null) {
         /** The kinds of spot the close warning can sound for; each has its own switch in Settings. */
         enum class Source { SPEED_CAMERA, RED_LIGHT_CAMERA, WAZE_POLICE, SCHOOL_ZONE }
+
+        companion object {
+            /** [what] for a Waze police report of a mobile speed camera (POLICE_WITH_MOBILE_CAMERA); plain police say "Police". */
+            const val WAZE_MOBILE_CAMERA = "Mobile speed camera"
+        }
     }
 
     private val spots = ConcurrentHashMap<String, Spot>()

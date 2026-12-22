@@ -22,7 +22,6 @@ import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.rfsentinel.app.R
 import com.rfsentinel.app.alpr.UpcomingAlerts.Close.Source as CloseSource
-import com.rfsentinel.app.data.AppDatabase
 import com.rfsentinel.app.databinding.ActivitySettingsBinding
 import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.service.ScanForegroundService
@@ -54,6 +53,8 @@ class SettingsActivity : AppCompatActivity() {
         const val SECTION_MAP = "map"
         const val SECTION_NAV = "navigation"
         const val SECTION_RADIO = "radio"
+        /** Settings › Passed alerts log. */
+        const val SECTION_PASS_LOG = "passlog"
 
         /** Settings opened on the RTL-SDR radio section, for screens that need a scan ticked there. */
         fun openRadio(from: android.content.Context) = from.startActivity(Intent(from, SettingsActivity::class.java).putExtra(EXTRA_SECTION, SECTION_RADIO))
@@ -101,6 +102,9 @@ class SettingsActivity : AppCompatActivity() {
     private var wazeKeyInput: android.widget.EditText? = null
     private var aircraftStatusText: android.widget.TextView? = null
     private var wazeStatusText: android.widget.TextView? = null
+    /** Settings › Passed alerts log, built in code: the screen's layout has no room left for another view id. */
+    private lateinit var passLogHeader: TextView
+    private lateinit var passLogBody: LinearLayout
 
     private fun SwitchMaterial.bindLive(on: Boolean, save: (Boolean) -> Unit) {
         isChecked = on
@@ -367,6 +371,7 @@ class SettingsActivity : AppCompatActivity() {
         "voice" to R.drawable.ic_car_voice, "overlay" to R.drawable.ic_set_overlay, "map" to R.drawable.ic_map,
         "navigation" to R.drawable.ic_nav_navigation,
         "radio" to R.drawable.ic_set_antenna,
+        "passlog" to R.drawable.ic_view_list,
         "data" to R.drawable.ic_set_storage, "more" to R.drawable.ic_set_info
     )
 
@@ -375,8 +380,8 @@ class SettingsActivity : AppCompatActivity() {
             "Setup wizard: walks through the permissions and main choices again.\n\n" +
                 "Update check: asks GitHub at most every 6 hours and only speaks up when a new version is out.\n\n" +
                 "Check for updates: asks GitHub for a newer version now. \"Install now\" downloads it and installs it over this " +
-                "one (Android asks you once to allow ESMER TRAFFIC to install apps, then shows its own Update card). History and " +
-                "settings are kept, and scanning stops while it installs.\n\n" +
+                "one (Android asks you once to allow ESMER TRAFFIC to install apps, then shows its own Update card). Settings and " +
+                "saved data are kept, and scanning stops while it installs.\n\n" +
                 "Discreet mode: hides details on the lock screen and in notifications.\n\n" +
                 "Fullscreen: hides the status bar and Android's navigation bar for more room.\n\n" +
                 "Screen: \"On while charging\" suits a car or a desk; \"Normal\" turns off like other apps.\n\n" +
@@ -518,8 +523,19 @@ class SettingsActivity : AppCompatActivity() {
                 "RadioReference developer key; your position rounded to ~1 km is sent to RadioReference, at most once a day per area.\n\n" +
                 "Changes apply from the next sweep while scanning.\n\n" +
                 "Not working? Export the RTL-SDR log and send it to the developer."),
+        Section("passlog", passLogHeader, passLogBody,
+            "Saves one record each time you drive past a speed camera, a red-light camera, a Waze police report or a Waze " +
+                "mobile speed camera you were warned about: when, what it was, the limit, your GPS speed, how far over or under " +
+                "the limit you were, where it is, and the road when it is known. Off by default.\n\n" +
+                "The record is made where you came closest to it, not when the alert sounded. Spots you were warned about but " +
+                "never drove past are not saved, and staying near one saves it only once. Traffic cameras that don't fine are " +
+                "not logged.\n\n" +
+                "The limit is the camera's own when it is known, otherwise the road's limit (marked \"held\" when the last known " +
+                "limit was kept for a stretch with none).\n\n" +
+                "Menu › Passed alerts log lists the records, newest first; tap one to see it on the map. Kept on this phone " +
+                "only, never sent anywhere. Records older than Keep records for are deleted automatically."),
         Section("data", binding.headerData, binding.sectionData,
-            "Everything stays on this phone. History older than the set number of days is deleted (0 keeps it forever).\n\n" +
+            "Everything stays on this phone.\n\n" +
                 "Changes on this screen are saved automatically."),
         Section("more", binding.headerMore, binding.sectionMore,
             "About & sources: version, licence, where the data comes from, and the app's limits.\n\n" +
@@ -1009,9 +1025,6 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.fullscreenSwitch, "Hides the status bar and Android's navigation bar for more room. Swipe from the edge of the screen to see them for a moment.")
         info(binding.screenLabel, "Always on: the screen never turns off while ESMER TRAFFIC is open.\n\nOn while charging: stays on in the car or on a desk (recommended).\n\nNormal: turns off like any other app.")
         info(binding.rotationLabel, "Normal follows the phone's auto-rotate.\n\nAuto-rotate, upside down too: also turns upside down, which phones like the Pixel never do on their own.\n\nAlways upside down: the USB-C port at the top, for an antenna or adapter plugged in.")
-        info(binding.listSizeLabel, "How much each row of the match history takes.\n\nRegular: every line, as before.\n\n" +
-            "Compact: smaller text and spacing, about a third more rows.\n\nDense: two lines a row, the address and details " +
-            "on one line, for the most rows.\n\nAlerts keep their colour and flash at every size.")
         info(binding.bannerLabel, "A picture across the header of the styled themes (a logo or artwork you own). Your custom themes have their own banner, set in the theme maker.")
         info(binding.carAutoSwitch, "Starts scanning when the phone connects to Android Auto, and stops when you leave.")
         info(binding.carMessagesSwitch, "While the phone is on Android Auto, each alert shows on the car screen as a message " +
@@ -1040,9 +1053,6 @@ class SettingsActivity : AppCompatActivity() {
         info(binding.deflockButton, "Every plate-reader camera in the US and Canada, from DeFlock's OpenStreetMap snapshot. Works offline and refreshes weekly on Wi-Fi.")
         info(binding.disable2gLabel, "2G doesn't check that a tower is real. Turning it off is the best protection against fake cell towers (IMSI catchers).")
         info(binding.cellSecurityLabel, "Android 15 and newer can warn you when a network asks for your phone's identity or turns encryption off.")
-        info(binding.retentionLabel, "How long match history is kept. 0 keeps it forever.")
-        withUnit(binding.retentionInput, "days")
-        info(binding.exportAllButton, "CSV, JSON, GPX or KML.")
     }
 
     // ---- Search ----------------------------------------------------------------------------
@@ -2035,7 +2045,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         section.addView(infoRow(row, "How long a snooze silences the alert sound and voice, like a radar detector's mute: the " +
             "speaker button at the top of the main screen (tap it), Mute on an alert notification, and the car's snooze. " +
-            "Alerts still show on screen and in the match history while snoozed. Long-press the speaker button for other lengths or " +
+            "Alerts still show on screen while snoozed. Long-press the speaker button for other lengths or " +
             "to mute until you turn the sound back on.", "Snooze length"), at + 1)
     }
 
@@ -2171,6 +2181,38 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.setMap3dTilt(this, v.toDouble()); showMapTilt(v.toDouble())
         }
         refreshMapTilt()
+    }
+
+    /**
+     * Settings › Passed alerts log, just above Data: the on/off switch and how long records are kept. Built here
+     * because the screen's layout has no room left for another view id; [setupSections] then folds it like the others.
+     */
+    private fun buildPassLogSection() {
+        val parent = binding.headerData.parent as LinearLayout
+        val at = parent.indexOfChild(binding.headerData)
+        passLogHeader = TextView(this, null, 0, R.style.SettingsHeader).apply { text = "Passed alerts log" }
+        passLogBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        parent.addView(passLogHeader, at, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(passLogBody, at + 1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val sw = SwitchMaterial(this).apply {
+            text = "Log passed alerts"
+            bindLive(Prefs.passLog(this@SettingsActivity)) { Prefs.setPassLog(this@SettingsActivity, it) }
+        }
+        passLogBody.addView(sw)
+        info(sw, "Saves a record each time you drive past a speed camera, a red-light camera, a Waze police report or a Waze " +
+            "mobile speed camera you were warned about, with the limit and your speed there. Menu › Passed alerts log shows them. " +
+            "Kept on this phone only. Needs scanning to be running and the GPS.")
+        val choices = Prefs.PASS_LOG_KEEP_CHOICES
+        val row = choiceRow("Keep records for", Prefs.PASS_LOG_KEEP_LABELS, choices.indexOf(Prefs.passLogKeepDays(this))) { i ->
+            val days = choices.getOrNull(i) ?: return@choiceRow
+            if (days != Prefs.passLogKeepDays(this)) {
+                Prefs.setPassLogKeepDays(this, days)
+                val app = applicationContext
+                lifecycleScope.launch { com.rfsentinel.app.data.PassLog.prune(app) }
+            }
+        }
+        passLogBody.addView(infoRow(row, "Records older than this are deleted automatically. Forever keeps them until you " +
+            "clear the log.", "Keep records for"))
     }
 
     /** Settings > Map > Map frame rate, under the 3D view angle: the most frames a second the maps draw. */
@@ -2798,6 +2840,7 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Banner removed", Toast.LENGTH_SHORT).show()
         }
         updateBannerButtons()
+        buildPassLogSection()
         setupSections()
 
         binding.disable2gButton.setOnClickListener {
@@ -2879,10 +2922,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.fullscreenSwitch.setOnCheckedChangeListener { _, on ->
             Prefs.setFullscreen(this, on)
             (application as com.rfsentinel.app.RFSentinelApp).applyFullscreen(this) // right away
-        }
-        binding.listSizeGroup.checkIndex(Prefs.listSize(this).ordinal)
-        binding.listSizeGroup.setOnCheckedChangeListener { group, _ ->
-            Prefs.ListSize.entries.getOrNull(group.checkedIndex)?.let { Prefs.setListSize(this, it) }
         }
         binding.rotationGroup.checkIndex(Prefs.rotation(this).ordinal)
         binding.rotationGroup.setOnCheckedChangeListener { group, _ ->
@@ -3009,8 +3048,6 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         // Data
-        binding.retentionInput.setText(Prefs.retentionDays(this).toString())
-        binding.exportAllButton.setOnClickListener { com.rfsentinel.app.util.Exporter.showExportMenu(this) }
         binding.backupSettingsButton.setOnClickListener { backupPicker.launch(com.rfsentinel.app.util.SettingsBackup.fileName()) }
         binding.restoreSettingsButton.setOnClickListener { restorePicker.launch(arrayOf("application/json", "text/plain", "*/*")) }
         // Tools & about (moved here from the main screen's menu).
@@ -3020,15 +3057,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.clearCrashLogButton.setOnClickListener {
             com.rfsentinel.app.util.CrashLog.clear(this)
             Toast.makeText(this, "Crash log cleared", Toast.LENGTH_SHORT).show()
-        }
-        binding.clearLogButton.setOnClickListener {
-            confirm("Clear match history?", "Deletes every logged match. Export first if you need a copy.") {
-                lifecycleScope.launch {
-                    AppDatabase.getInstance(this@SettingsActivity).detectionDao().clearAll()
-                    com.rfsentinel.app.data.AlertLog.clear(this@SettingsActivity)
-                    Toast.makeText(this@SettingsActivity, "Match history cleared", Toast.LENGTH_SHORT).show()
-                }
-            }
         }
 
         loaded = true
@@ -3104,8 +3132,6 @@ class SettingsActivity : AppCompatActivity() {
         if (binding.autoUpdateSwitch.isChecked != Prefs.autoUpdateCheck(this)) Prefs.setUpdateCheckAsked(this, true)
         Prefs.setAutoUpdateCheck(this, binding.autoUpdateSwitch.isChecked)
         Prefs.setUpdatePrereleases(this, binding.prereleaseSwitch.isChecked)
-
-        Prefs.setRetentionDays(this, (binding.retentionInput.text.toString().toIntOrNull() ?: 90).coerceAtLeast(0))
 
         // Re-deliver a start command so a running scanner picks up the changes.
         if (ScanForegroundService.isRunning) ScanForegroundService.start(this)

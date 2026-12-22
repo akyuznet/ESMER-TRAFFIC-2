@@ -22,7 +22,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <!-- Only used for map data (the map's tiles, the roads for the Waze "ahead" check, camera lists). Scanning,
-         detections and history never leave the phone. -->
+         alerts and the passed alerts log never leave the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
@@ -90,7 +90,7 @@
                 android:resource="@xml/usb_device_filter" />
         </activity>
         <activity android:name=".settings.SettingsActivity" android:exported="false" />
-        <activity android:name=".ui.DetectionLogActivity" android:exported="false" />
+        <activity android:name=".ui.PassLogActivity" android:exported="false" />
         <activity android:name=".ui.ThemeMakerActivity" android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
         <activity android:name=".ui.CellTowersActivity" android:exported="false" />
@@ -112,10 +112,6 @@
             android:name=".nav.NavSearchActivity"
             android:exported="false"
             android:windowSoftInputMode="stateVisible|adjustResize" />
-        <activity
-            android:name=".ui.HistoryActivity"
-            android:exported="false"
-            android:parentActivityName=".MainActivity" />
 
         <!-- Android Auto (Car App Library). A real car only runs Car App Library apps
              installed from a trusted store (Google Play, ONE store); Android Auto's

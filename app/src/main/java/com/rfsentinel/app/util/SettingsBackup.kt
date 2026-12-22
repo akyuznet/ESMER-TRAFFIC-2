@@ -12,7 +12,7 @@ import java.io.InputStream
  * positions and your custom themes (with their banners and fonts), as one JSON file you keep. Left out on
  * purpose: API keys and other secrets (they never leave the phone's secure store), the "I accept the risk" acknowledgements
  * (asked again), recent places, snoozes and other short-lived state, where the map last looked, and
- * the match history (it has its own export).
+ * the passed alerts log (its records stay on this phone).
  *
  * Restoring asks which [Section]s to take, so a file can bring back just the themes, or everything but them.
  *

@@ -62,7 +62,6 @@ object DefaultSettings {
         "over_speed_alerts" to true,
         "over_speed_delta_kmh" to 1,
         "over_speed_min_kmh" to 35,
-        "retention_days" to 90,
         "screen_mode" to "ALWAYS_ON",
         "sdr_sweep" to false,
         "short_voice" to true,

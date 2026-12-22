@@ -326,13 +326,6 @@ object Prefs {
             ?: if (bool(context, "upside_down", false)) Rotation.UPSIDE_DOWN else Rotation.NORMAL
     fun setRotation(context: Context, value: Rotation) = sp(context).edit { putString("rotation_mode", value.name) }
 
-    /** How tall the match history's rows are (Settings › Appearance › List size). */
-    enum class ListSize { REGULAR, COMPACT, DENSE }
-
-    fun listSize(context: Context): ListSize =
-        sp(context).getString("list_size", null)?.let { v -> ListSize.entries.firstOrNull { it.name == v } } ?: ListSize.REGULAR
-    fun setListSize(context: Context, value: ListSize) = sp(context).edit { putString("list_size", value.name) }
-
     fun fullscreen(context: Context): Boolean = bool(context, "fullscreen", false)
     fun setFullscreen(context: Context, value: Boolean) = setBool(context, "fullscreen", value)
 
@@ -809,11 +802,22 @@ object Prefs {
     fun followMinMinutes(context: Context): Int = int(context, "follow_min_minutes", 10)
     fun followMinMeters(context: Context): Int = int(context, "follow_min_meters", 800)
 
-    // ---- Data -----------------------------------------------------------------
+    // ---- Passed alerts log ----------------------------------------------------
 
-    /** Days to keep logged matches; 0 = forever. */
-    fun retentionDays(context: Context): Int = int(context, "retention_days", 90)
-    fun setRetentionDays(context: Context, value: Int) = setInt(context, "retention_days", value)
+    /**
+     * Settings > Passed alerts log: a record each time you drive past a speed or red-light camera, a Waze police report or
+     * a Waze mobile speed camera that warned ([com.rfsentinel.app.data.PassLog]). Off by default; kept on this phone only.
+     */
+    fun passLog(context: Context): Boolean = bool(context, "pass_log", false)
+    fun setPassLog(context: Context, value: Boolean) = setBool(context, "pass_log", value)
+    /** How many days its records are kept (one of [PASS_LOG_KEEP_CHOICES]; 0 = forever). */
+    fun passLogKeepDays(context: Context): Int =
+        int(context, "pass_log_keep_days", PASS_LOG_KEEP_DEFAULT).let { if (it in PASS_LOG_KEEP_CHOICES) it else PASS_LOG_KEEP_DEFAULT }
+    fun setPassLogKeepDays(context: Context, days: Int) = setInt(context, "pass_log_keep_days", days)
+    /** Keep records for: 1 day, 1 week, 2 weeks, 1 month (30 days), 3 months (90 days), forever (0). */
+    val PASS_LOG_KEEP_CHOICES = listOf(1, 7, 14, 30, 90, 0)
+    val PASS_LOG_KEEP_LABELS = listOf("1 day", "1 week", "2 weeks", "1 month", "3 months", "Forever")
+    const val PASS_LOG_KEEP_DEFAULT = 14
 
     fun onboardingDone(context: Context): Boolean = bool(context, "setup_wizard_done", false)
     fun setOnboardingDone(context: Context) = setBool(context, "setup_wizard_done", true)

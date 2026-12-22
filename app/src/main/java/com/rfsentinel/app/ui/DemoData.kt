@@ -1,7 +1,7 @@
 package com.rfsentinel.app.ui
 
 /**
- * DEBUG BUILDS ONLY: made-up alerts, match history and aircraft so screenshots show what real
+ * DEBUG BUILDS ONLY: made-up alerts and aircraft so screenshots show what real
  * warnings look like. Positions are placed relative to your own at runtime; none are stored in the code.
  * Started with: am start -n com.rfsentinel.app/.MainActivity --ez demo true
  */
@@ -25,37 +25,6 @@ object DemoData {
                 com.rfsentinel.app.detect.Category.POLICE_REPORT, 70, false, null,
                 anchor?.let { it.first + 0.0061 }, anchor?.second, System.currentTimeMillis())
         com.rfsentinel.app.ui.AlertCards.publish(card)
-    }
-
-    /**
-     * Two weeks of made-up Waze reports around [anchor] (only if the log is
-     * empty), so the history map and timeline have something to show. Weighted
-     * toward weekday rush hours like a real commute would be.
-     */
-    suspend fun seedHistory(context: android.content.Context, anchor: Pair<Double, Double>) {
-        val dao = com.rfsentinel.app.data.AppDatabase.getInstance(context).detectionDao()
-        if (dao.count() > 0) return
-        val rnd = kotlin.random.Random(42)
-        // A few "hot spots" (e.g. a speed trap on a commute route) plus scattered reports.
-        val spots = List(4) { anchor.first + rnd.nextDouble(-0.02, 0.02) to anchor.second + rnd.nextDouble(-0.03, 0.03) }
-        val now = System.currentTimeMillis()
-        repeat(90) { i ->
-            val day = rnd.nextInt(14)
-            val hour = if (rnd.nextFloat() < 0.6f) listOf(7, 8, 16, 17).random(rnd) else rnd.nextInt(6, 23)
-            val cal = java.util.Calendar.getInstance().apply {
-                timeInMillis = now - day * 86_400_000L
-                set(java.util.Calendar.HOUR_OF_DAY, hour); set(java.util.Calendar.MINUTE, rnd.nextInt(60))
-            }
-            val base = if (rnd.nextFloat() < 0.7f) spots.random(rnd) else
-                anchor.first + rnd.nextDouble(-0.04, 0.04) to anchor.second + rnd.nextDouble(-0.06, 0.06)
-            dao.insert(com.rfsentinel.app.data.DetectionEntity(
-                mac = "WAZE demo$i", label = "Police reported on Waze", source = "ONLINE", rssi = 0,
-                timestamp = cal.timeInMillis,
-                latitude = base.first + rnd.nextDouble(-0.0015, 0.0015),
-                longitude = base.second + rnd.nextDouble(-0.002, 0.002),
-                category = com.rfsentinel.app.detect.Category.POLICE_REPORT.name, confidence = 70, evidence = "Demo data"
-            ))
-        }
     }
 
     /**

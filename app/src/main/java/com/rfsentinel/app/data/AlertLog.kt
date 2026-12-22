@@ -1,15 +1,14 @@
 package com.rfsentinel.app.data
 
 import android.content.Context
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import com.rfsentinel.app.detect.Category
 import com.rfsentinel.app.detect.Hit
 import com.rfsentinel.app.detect.Tier
 
 /**
- * The alerts RF Sentinel raised recently (known cameras, Waze reports, cell warnings),
- * newest first, kept on the phone only. Android Auto lists them.
+ * The alerts ESMER TRAFFIC raised recently (known cameras, Waze reports, cell warnings), newest first, for Android
+ * Auto's Recent alerts. In memory only: nothing is saved, so the list starts empty each time the app starts. (Older
+ * versions saved it; that copy is deleted the first time the list is used.)
  */
 object AlertLog {
 
@@ -34,29 +33,22 @@ object AlertLog {
         val tierEnum: Tier? get() = runCatching { Tier.valueOf(tier) }.getOrNull()
     }
 
-    private const val PREFS = "alert_log"
-    private const val KEY = "entries"
+    /** The preferences file older versions kept the list in. */
+    private const val OLD_PREFS = "alert_log"
     const val MAX = 40
 
-    private val gson = Gson()
-    private val listType = object : TypeToken<List<Entry>>() {}.type
-    private var entries: MutableList<Entry>? = null
+    private val entries = ArrayList<Entry>()
+    private var oldCopyGone = false
 
-    /** Tests: start empty without touching storage. */
+    /** Tests: start empty. */
     @Synchronized
-    fun resetForTest() { entries = ArrayList() }
+    fun resetForTest() { entries.clear() }
 
-    @Synchronized
-    private fun list(context: Context?): MutableList<Entry> {
-        entries?.let { return it }
-        val loaded: List<Entry> = context?.let { c ->
-            val p = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val raw = p.getString(KEY, null)
-            // The next save overwrites a list that wouldn't load: a copy keeps what it held.
-            runCatching { raw?.let { gson.fromJson<List<Entry>>(it, listType) } }
-                .onFailure { p.edit().putString(KEY + "_bad", raw).apply() }.getOrNull()
-        }.orEmpty()
-        return ArrayList(loaded.filterNotNull()).also { entries = it }
+    /** Deletes the list older versions saved, once. */
+    private fun dropOldCopy(context: Context?) {
+        if (oldCopyGone || context == null) return
+        oldCopyGone = true
+        runCatching { context.applicationContext.deleteSharedPreferences(OLD_PREFS) }
     }
 
     @Synchronized
@@ -64,28 +56,17 @@ object AlertLog {
         context: Context, key: String, mac: String?, hit: Hit, rssi: Int?, following: Boolean,
         lat: Double?, lon: Double?, now: Long = System.currentTimeMillis()
     ) {
-        val l = list(context)
+        dropOldCopy(context)
         // The same thing alerting again replaces its older entry (newest on top).
-        l.removeAll { it.key == key }
-        l.add(0, Entry(key, mac, hit.label, hit.category.name, hit.tier.name, hit.confidence, hit.evidence,
+        entries.removeAll { it.key == key }
+        entries.add(0, Entry(key, mac, hit.label, hit.category.name, hit.tier.name, hit.confidence, hit.evidence,
             rssi, now, following, lat, lon))
-        while (l.size > MAX) l.removeAt(l.size - 1)
-        save(context, l)
+        while (entries.size > MAX) entries.removeAt(entries.size - 1)
     }
 
     @Synchronized
-    fun recent(context: Context?): List<Entry> = list(context).toList()
-
-    @Synchronized
-    fun clear(context: Context) {
-        list(context).clear()
-        save(context, emptyList())
-    }
-
-    private fun save(context: Context, l: List<Entry>) {
-        runCatching {
-            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString(KEY, gson.toJson(l)).apply()
-        }
+    fun recent(context: Context?): List<Entry> {
+        dropOldCopy(context)
+        return entries.toList()
     }
 }
