@@ -58,7 +58,7 @@ object RoadLimits {
     }
 
     /** NSW's limit (school zone included) at a position, or null outside NSW's data / off its roads. */
-    fun nswLimitAt(context: Context, lat: Double, lon: Double, heading: Float = -1f, now: LocalDateTime = LocalDateTime.now()): Limit? =
+    fun nswLimitAt(context: Context, lat: Double, lon: Double, heading: Float = -1f, now: LocalDateTime = SchoolZones.localTime(lat, lon)): Limit? =
         nswLookup(context, lat, lon, heading, now).first
 
     /** NSW's limit at a position, and the road's own limit there (differs under a school zone; null when off its roads). */
@@ -77,7 +77,7 @@ object RoadLimits {
      * The limit in force for a fix, from the best source there is; when none knows, the last one found, marked
      * [Limit.held] (never a school zone's that no longer applies: see [LimitHold]); null when none was ever found.
      */
-    fun current(context: Context, loc: Location, now: LocalDateTime = LocalDateTime.now()): Limit? {
+    fun current(context: Context, loc: Location, now: LocalDateTime = SchoolZones.localTime(loc.latitude, loc.longitude)): Limit? {
         val kmh = if (loc.hasSpeed()) loc.speed * 3.6f else 0f
         val heading = if (loc.hasBearing() && kmh >= HEADING_KMH) loc.bearing else -1f
         val (nswLimit, nswRoad) = nswLookup(context, loc.latitude, loc.longitude, heading, now)

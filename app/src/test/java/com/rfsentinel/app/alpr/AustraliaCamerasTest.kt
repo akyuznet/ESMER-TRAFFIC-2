@@ -43,6 +43,15 @@ class AustraliaCamerasTest {
     }
 
     @Test
+    fun aSchoolHoursLimitIsNotTheCamerasAllDay() {
+        val json = """{"elements":[
+          {"type":"node","id":1,"lat":-34.42705,"lon":150.86986,"tags":{"highway":"speed_camera","maxspeed":"40","note":"school hours"}},
+          {"type":"node","id":2,"lat":-33.72259,"lon":151.11849,"tags":{"highway":"speed_camera","maxspeed":"60","name":"School zone speed camera"}}
+        ]}"""
+        assertEquals(listOf(null, 60), AustraliaCameras.osm(StringReader(json)).sortedBy { it.lat }.map { it.maxspeed })
+    }
+
+    @Test
     fun osmClassifiesAndDedupes() {
         val json = """{"elements":[
           {"type":"node","id":1,"lat":-37.80000,"lon":144.90000,"tags":{"highway":"speed_camera","maxspeed":"80","direction":"90"}},

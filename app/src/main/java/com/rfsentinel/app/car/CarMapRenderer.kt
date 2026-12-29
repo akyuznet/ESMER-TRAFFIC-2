@@ -251,7 +251,7 @@ class CarMapRenderer(private val carContext: CarContext, private val scope: Coro
         val sz = com.rfsentinel.app.limits.SchoolZones
         val show = Prefs.showSchoolZones(carContext) && sz.loaded && m.zoomLevelDouble >= 13.0
         val box = m.boundingBox.increaseByScale(1.4f)
-        val now = java.time.LocalDateTime.now()
+        val now = sz.localTime(box.centerLatitude, box.centerLongitude)
         val zones = if (show) sz.inBox(box.latSouth, box.lonWest, box.latNorth, box.lonEast).take(400) else emptyList()
         val key = zones.map { it.id to it.runningAt(now) }
         if (key == schoolsKey) return

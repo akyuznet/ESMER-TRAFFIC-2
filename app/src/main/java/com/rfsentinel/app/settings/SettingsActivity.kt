@@ -809,10 +809,10 @@ class SettingsActivity : AppCompatActivity() {
         }
         section.addView(schoolAlerts, at++)
         info(schoolAlerts, "Warns as you approach or enter a NSW school zone while it's running: its hours (usually 8:00-9:30 am " +
-            "and 2:30-4:00 pm) on school days only - the built-in Transport for NSW term dates know the school holidays. " +
+            "and 2:30-4:00 pm) on school days only (staff development days count), not in the school holidays or on public holidays. " +
             "Speeding into one can also get the loud \"Slow down!\" warning: turn on School zones under Slow down siren " +
-            "for (off by default). New term dates are fetched from Transport for NSW monthly; if they " +
-            "ever run out, zones count as running every weekday.")
+            "for (off by default). The zones are fetched from Transport for NSW monthly; the " +
+            "term dates are the NSW Department of Education's. If they ever run out, zones count as running every weekday.")
         val schoolMap = SwitchMaterial(this).apply {
             text = "Show school zones on the map"
             bindLive(Prefs.showSchoolZones(this@SettingsActivity)) { Prefs.setShowSchoolZones(this@SettingsActivity, it) }

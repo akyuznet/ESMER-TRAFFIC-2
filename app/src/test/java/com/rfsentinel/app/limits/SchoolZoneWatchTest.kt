@@ -9,7 +9,7 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class SchoolZoneWatchTest {
-    // A zone ~110 m tall around -33.0, 151.0; term 4 2026 to 17 Dec.
+    // A zone ~110 m tall around -33.0, 151.0; term 4 2026 to 17 Dec (from 12 Oct, a development day, in the official calendar).
     private val zone = SchoolZones.parse("40|08:00-09:30,14:30-16:00|2026-10-13:2026-12-17:1-5|-33.0 151.0;-33.0 151.001;-33.001 151.001;-33.001 151.0")!!
         .also { SchoolZones.use(listOf(it)) }
     private val tuesdayMorning = LocalDateTime.of(2026, 12, 1, 8, 20)
@@ -42,7 +42,7 @@ class SchoolZoneWatchTest {
         assertEquals("Not active · next: Mon 7 Dec, 8:00 am", SchoolZones.now(zone, LocalDateTime.of(2026, 12, 4, 17, 0)))
         assertEquals("8:00 am - 9:30 am and 2:30 pm - 4:00 pm", SchoolZones.hours(zone))
         val d = SchoolZones.describe(zone, tuesdayMorning)
-        assertTrue(d, d.contains("13 Oct - 17 Dec 2026"))
+        assertTrue(d, d.contains("12 Oct - 17 Dec 2026"))
         assertEquals(1, SchoolZones.inBox(-33.01, 150.99, -32.99, 151.01).size)
     }
 }

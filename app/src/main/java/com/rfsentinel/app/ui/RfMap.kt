@@ -230,7 +230,7 @@ private const val SCHOOL_MIN_ZOOM = 12.0
     /** The school zones in view, amber while they're running now (again each half minute: they start and stop). */
     fun drawSchoolZones() {
         if (!ready()) return
-        val now = java.time.LocalDateTime.now()
+        val now = schoolZones.firstOrNull()?.let { com.rfsentinel.app.limits.SchoolZones.localTime(it.south, it.west) } ?: java.time.LocalDateTime.now()
         set(SCHOOL, schoolZones.map { z ->
             val active = z.runningAt(now)
             GeoJson.feature(GeoJson.polygon(z.lats.indices.map { z.lats[it] to z.lons[it] }),
@@ -470,7 +470,7 @@ private const val SCHOOL_MIN_ZOOM = 12.0
         found.getOrNull(5)?.firstNotNullOfOrNull { it.toIntOrNull()?.let(com.rfsentinel.app.limits.SchoolZones::byId) }?.let { z ->
             com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
                 .setTitle("School zone · ${z.limitKmh} km/h")
-                .setMessage(com.rfsentinel.app.limits.SchoolZones.describe(z, java.time.LocalDateTime.now()))
+                .setMessage(com.rfsentinel.app.limits.SchoolZones.describe(z, com.rfsentinel.app.limits.SchoolZones.localTime(z.south, z.west)))
                 .setPositiveButton("OK", null)
                 .show()
         }

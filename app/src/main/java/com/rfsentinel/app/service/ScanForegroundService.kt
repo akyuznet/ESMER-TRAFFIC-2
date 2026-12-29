@@ -607,7 +607,7 @@ class ScanForegroundService : Service() {
         if (!com.rfsentinel.app.limits.SchoolZones.loaded) return
         val speed = if (loc.hasSpeed()) loc.speed else 0f
         val bearing = if (loc.hasBearing() && speed >= 2f) loc.bearing.toDouble() else null
-        val time = java.time.LocalDateTime.now()
+        val time = com.rfsentinel.app.limits.SchoolZones.localTime(loc.latitude, loc.longitude)
         val e = schoolWatch.check(loc.latitude, loc.longitude, bearing, speed, time, System.currentTimeMillis()) ?: return
         val z = e.zone
         val sz = com.rfsentinel.app.limits.SchoolZones

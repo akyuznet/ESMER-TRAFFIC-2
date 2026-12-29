@@ -104,8 +104,10 @@ default, school zones are off. A spot that is turned off still gets its normal a
 ### School zones
 
 You're warned when you drive into, or are about to drive into, a NSW school zone that is running now. That means
-inside its morning or afternoon window, on a school day. The zone data is refreshed from Transport for NSW once a month
-when online, since term dates are published a year at a time.
+inside its morning or afternoon window, on a school day: not in the school holidays, on a weekend or on a public
+holiday. Staff development days count as school days, as school zones run on them. The term dates are the NSW Department
+of Education's, built in to the end of 2030; after that a zone counts as running every weekday. The zones are refreshed
+from Transport for NSW once a month when online.
 
 ### Centre alert box
 

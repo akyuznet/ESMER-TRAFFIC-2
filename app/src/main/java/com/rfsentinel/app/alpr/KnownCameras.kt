@@ -102,6 +102,15 @@ object KnownCameras {
         else -> null
     }
 
+    /**
+     * A camera's own limit, or null when its mapper says that limit is only for school hours: then the road's limit
+     * here counts, which knows the school days.
+     */
+    fun allDayMaxspeed(tag: (String) -> String?): Int? {
+        if (listOf("note", "description").any { tag(it)?.contains("school hours", ignoreCase = true) == true }) return null
+        return parseMaxspeed(tag("maxspeed"))
+    }
+
     /** "50", "50 km/h" or "30 mph" -> km/h; null otherwise. */
     fun parseMaxspeed(v: String?): Int? {
         val m = Regex("""^\s*(\d{1,3})\s*(mph|km/h|kmh)?\s*$""", RegexOption.IGNORE_CASE).find(v ?: return null) ?: return null
@@ -157,7 +166,7 @@ object KnownCameras {
                 operator = tag("operator"),
                 direction = parseDirection(tag("camera:direction", "direction")),
                 kind = kind,
-                maxspeed = if (kind == KnownCamera.Kind.SPEED) parseMaxspeed(tag("maxspeed")) else null,
+                maxspeed = if (kind == KnownCamera.Kind.SPEED) allDayMaxspeed { tag(it) } else null,
                 probable = if (!tag("surveillance:type").equals("ALPR", ignoreCase = true) && isFlockCamera { tag(it) }) true else null
             )
         }.let(::dedupe)

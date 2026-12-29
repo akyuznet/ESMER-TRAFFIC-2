@@ -90,6 +90,15 @@ class RoadLimitsHoldTest {
     }
 
     @Test
+    fun theRoadsOwnLimitAppliesInTheSchoolHolidays() {
+        val road = RoadLimits.current(ctx, fix(humeLat, humeLon), mondayNoon)
+        val box = "${humeLat - 0.0005} ${humeLon - 0.0005};${humeLat - 0.0005} ${humeLon + 0.0005};${humeLat + 0.0005} ${humeLon + 0.0005};${humeLat + 0.0005} ${humeLon - 0.0005}"
+        SchoolZones.use(listOf(SchoolZones.parse("40|08:00-09:30|2026-10-13:2026-12-17:1-5|$box")!!))
+        assertEquals(Limit(40, true), RoadLimits.current(ctx, fix(humeLat, humeLon), LocalDateTime.of(2026, 12, 17, 8, 30)))
+        assertEquals(road, RoadLimits.current(ctx, fix(humeLat, humeLon), LocalDateTime.of(2026, 12, 29, 8, 30)))
+    }
+
+    @Test
     fun theMapAndTheServiceShareOneHeldLimit() {
         val road = RoadLimits.current(ctx, fix(humeLat, humeLon), mondayNoon)!!
         // Another caller (another Context) that has only ever seen fixes off the data gets the same held limit.

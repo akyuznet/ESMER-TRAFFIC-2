@@ -140,7 +140,7 @@ object AustraliaCameras {
                 lat = n.lat, lon = n.lon, brand = null, operator = null,
                 direction = KnownCameras.parseDirection(n.tags["direction"] ?: n.tags["camera:direction"]),
                 kind = kind,
-                maxspeed = if (kind == KnownCamera.Kind.SPEED) KnownCameras.parseMaxspeed(n.tags["maxspeed"])?.takeIf { it in 5..130 } else null
+                maxspeed = if (kind == KnownCamera.Kind.SPEED) KnownCameras.allDayMaxspeed { n.tags[it] }?.takeIf { it in 5..130 } else null
             )
         }
         return dedupe(out)

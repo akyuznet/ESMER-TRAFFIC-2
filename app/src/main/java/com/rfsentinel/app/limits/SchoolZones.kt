@@ -10,8 +10,10 @@ import java.io.Writer
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.zip.ZipInputStream
@@ -20,10 +22,10 @@ import kotlin.math.floor
 
 /**
  * NSW school zones from Transport for NSW (via ESMERTRAFFIC, [ASSET]): each one an area around the road, its
- * limit, its two daily windows, and the term dates it runs on - so unlike a map's school zones, these know the
- * school holidays. Built into the app and refreshed from Transport for NSW once a month when online ([start]),
- * since the term dates are only published a year at a time. Should the dates run out, a zone counts as running
- * every weekday: a warning in the holidays beats none in term.
+ * limit, its two daily windows, and the term dates it runs on. Built into the app and refreshed from Transport for
+ * NSW once a month when online ([start]). Those dates stop at the end of each school year, so the school holidays come
+ * from the Department of Education's calendar ([SchoolCalendar]). Should both run out, a zone counts as running every
+ * weekday: a warning in the holidays beats none in term.
  */
 object SchoolZones {
 
@@ -51,17 +53,23 @@ object SchoolZones {
         /** Its place in the loaded list: the map's and the alerts' key (-1 until loaded). */
         var id = -1
             internal set
+        /** In the Western division, whose school year starts a week later ([use] works it out). */
+        var western = false
+            internal set
         val south = lats.min()
         val north = lats.max()
         val west = lons.min()
         val east = lons.max()
 
-        /** A school day: in a term on one of its days - or any weekday once the term dates have run out. */
+        /**
+         * A school day: in a term of the official calendar or of the zone's own dates, and no weekend or public
+         * holiday - or, past both calendars, any weekday.
+         */
         fun schoolDay(day: LocalDate): Boolean {
-            if (terms.isEmpty() || terms.all { it.to.isBefore(day) }) {
-                return day.dayOfWeek != DayOfWeek.SATURDAY && day.dayOfWeek != DayOfWeek.SUNDAY
-            }
-            return terms.any { !day.isBefore(it.from) && !day.isAfter(it.to) && day.dayOfWeek in it.days }
+            if (SchoolCalendar.weekend(day) || SchoolCalendar.publicHoliday(day)) return false
+            if (terms.any { !day.isBefore(it.from) && !day.isAfter(it.to) && day.dayOfWeek in it.days }) return true
+            if (SchoolCalendar.covers(day)) return SchoolCalendar.inTerm(day, western)
+            return terms.all { it.to.isBefore(day) }
         }
 
         fun runningAt(time: LocalDateTime): Boolean {
@@ -125,7 +133,7 @@ object SchoolZones {
         private set
     @Volatile var count = 0
         private set
-    /** The last day any zone's term dates reach, or null. */
+    /** The last school day known, from the zones' own term dates or [SchoolCalendar]; null with no zones. */
     @Volatile var datesUntil: LocalDate? = null
         private set
     /** "3,421 NSW school zones, term dates to 17 Dec 2026 · built into the app" (Settings). */
@@ -172,6 +180,7 @@ object SchoolZones {
 
     /** Tests: the zones to look in. */
     fun use(zones: List<Zone>) {
+        markWestern(zones)
         val g = HashMap<Long, MutableList<Zone>>()
         val pad = PAD_METRES / LimitGeo.METRES_PER_DEGREE * 1.5
         zones.forEachIndexed { i, z ->
@@ -185,8 +194,29 @@ object SchoolZones {
         grid = g
         all = zones
         count = zones.size
-        datesUntil = zones.flatMap { it.terms }.maxOfOrNull { it.to }
+        val calendarEnd = SchoolCalendar.terms(western = false).last().to
+        datesUntil = if (zones.isEmpty()) null else maxOf(calendarEnd, zones.flatMap { it.terms }.maxOfOrNull { it.to } ?: calendarEnd)
     }
+
+    /**
+     * The file doesn't name the division, but gives the Western zones (about 1 in 25) a first term a week off
+     * everyone else's. Early 2026 copies had the two dates swapped, so it's the smaller group, not the later one.
+     */
+    private fun markWestern(zones: List<Zone>) {
+        val starts = zones.map { z -> z.terms.minOfOrNull { it.from } }
+        val usual = starts.filterNotNull().groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return
+        zones.forEachIndexed { i, z -> z.western = starts[i] == usual.plusDays(7) || starts[i] == usual.minusDays(7) }
+    }
+
+    private val SYDNEY = ZoneId.of("Australia/Sydney")
+    private val BROKEN_HILL = ZoneId.of("Australia/Broken_Hill")
+
+    /**
+     * The clock a school zone here goes by, whatever the device's time zone is set to: Sydney's, or around Broken Hill
+     * (which keeps South Australia's time) its own.
+     */
+    fun localTime(lat: Double, lon: Double, at: Instant = Instant.now()): LocalDateTime =
+        LocalDateTime.ofInstant(at, if (lon < 141.8 && lat in -32.6..-31.0) BROKEN_HILL else SYDNEY)
 
     fun byId(id: Int): Zone? = all.getOrNull(id)
 
@@ -240,14 +270,15 @@ object SchoolZones {
     fun describe(z: Zone, time: LocalDateTime): String = buildString {
         append(now(z, time)).append("\n\n")
         append("${z.limitKmh} km/h, ${hours(z)}, on school days.\n\n")
-        val terms = z.terms.filter { !it.to.isBefore(time.toLocalDate()) }
+        val terms = SchoolCalendar.terms(z.western).filter { !it.to.isBefore(time.toLocalDate()) }.map { it.from to it.to }.take(4)
+            .ifEmpty { z.terms.filter { !it.to.isBefore(time.toLocalDate()) }.map { it.from to it.to } }
         if (terms.isEmpty()) append("Term dates for after ${datesUntil?.format(DAY_YEAR) ?: "now"} aren't published yet: until they are, it counts as running every weekday.")
         else {
             append("School terms: ")
-            append(terms.joinToString(" · ") { "${it.from.format(DAY_MONTH)} - ${it.to.format(DAY_YEAR)}" })
+            append(terms.joinToString(" · ") { "${it.first.format(DAY_MONTH)} - ${it.second.format(DAY_YEAR)}" })
             append(".")
         }
-        append("\n\nSource: Transport for NSW school zones (CC BY 4.0), checked for new term dates monthly.")
+        append("\n\nSource: Transport for NSW school zones (CC BY 4.0), checked monthly; NSW Department of Education term dates.")
     }
 
     /**
